@@ -6,7 +6,7 @@ A lightweight, cross-platform desktop utility that automatically monitors, analy
 
 ---
 
-## Features (Milestones 1–5)
+## Features (Milestones 1–6)
 
 - **Extension-based classification** — 100+ file extensions mapped to a hierarchical category tree
 - **Filename keyword analysis** — descriptive names matched against category keywords
@@ -24,6 +24,10 @@ A lightweight, cross-platform desktop utility that automatically monitors, analy
 - **Category management** — editable tree with create/edit/delete, enable/disable, and re-seed defaults
 - **Full settings parity** — watched directories, thresholds, extraction limits, workers, monitoring, automation, and notifications
 - **In-app notifications** — dismissible banners for review requests, successful moves, and errors
+- **Conflict-aware undo** — restore any successful move; existing files are renamed instead of overwritten
+- **Classification cache** — bounded LRU cache keyed by path, size, mtime, and thresholds
+- **Rotating logs** — 5 MB log files with 3 backups for post-mortem diagnostics
+- **Crash-resilient errors** — partial cross-filesystem copies are rolled back and unhandled exceptions are logged
 - **Watched directory management** — add/remove directories from the Settings panel
 - **Automatic background monitoring** — Watchdog observers detect new files as they appear
 - **Download-completion detection** — size-polling stability checker + platform file-lock probe
@@ -121,7 +125,7 @@ Auto-move · Suggest (Review Queue) · Manual review
 - [x] **M3** Intelligent classification — filename/metadata/content analysis, TF-IDF, Review Queue
 - [x] **M4** Custom rules — priority engine, built-in starters, Rules CRUD UI, learning prompt
 - [x] **M5** Full UI polish and notifications
-- [ ] **M6** Undo, conflict handling, error recovery
+- [x] **M6** Undo, conflict handling, error recovery, caching, rotating logs
 - [ ] **M7** Cross-platform validation and packaging
 
 ## Platform Notes
