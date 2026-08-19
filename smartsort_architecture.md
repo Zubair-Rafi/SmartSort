@@ -496,11 +496,11 @@ PySide6 enforces that UI elements may only be modified from the main thread. Bac
 ### Milestone 6: Reliability (Week 11–12)
 **Goal:** Undo, conflict handling, error recovery, and persistent history.
 
-- [ ] Undo: restore file to original path, handle conflicts
-- [ ] Persistent history with SQLite
-- [ ] Error recovery: partial moves, permission failures, missing directories
-- [ ] Performance profiling and optimization (classification caching)
-- [ ] Logging to rotating file
+- [x] Undo: restore file to original path, handle conflicts
+- [x] Persistent history with SQLite
+- [x] Error recovery: partial moves, permission failures, missing directories
+- [x] Performance profiling and optimization (classification caching)
+- [x] Logging to rotating file
 
 **Exit criterion:** Every file operation is recorded and reversible. Errors surface in the UI with enough detail to diagnose without crashing the application.
 
@@ -523,9 +523,9 @@ PySide6 enforces that UI elements may only be modified from the main thread. Bac
 
 ### Essential (Must Have for a Passing Submission)
 
-- [ ] Automatic Downloads folder monitoring (Watchdog)
-- [ ] Download-completion detection (stability checker)
-- [ ] Extension-based classification (Stage 1)
+- [x] Automatic Downloads folder monitoring (Watchdog)
+- [x] Download-completion detection (stability checker)
+- [x] Extension-based classification (Stage 1)
 - [x] Filename keyword classification (Stage 2)
 - [x] At least one document text extractor (PDF via pypdf)
 - [x] TF-IDF classification (Stage 4)
@@ -535,19 +535,19 @@ PySide6 enforces that UI elements may only be modified from the main thread. Bac
 - [x] Basic undo (single level)
 - [x] PySide6 UI with Dashboard, History, and Settings
 - [x] Review Queue panel
-- [ ] Configurable thresholds
-- [ ] Cross-platform path handling
-- [ ] Unit tests for classification pipeline
+- [x] Configurable thresholds
+- [x] Cross-platform path handling
+- [x] Unit tests for classification pipeline
 
 ### Important (Should Have for a Strong Submission)
 
-- [ ] Custom rules with priority ordering
-- [ ] DOCX and EPUB extraction
-- [ ] Hierarchical category tree UI (CRUD)
-- [ ] Full Rules management UI
-- [ ] Learning prompt after user correction
-- [ ] Multi-level undo
-- [ ] Category distribution chart on Dashboard
+- [x] Custom rules with priority ordering
+- [x] DOCX and EPUB extraction
+- [x] Hierarchical category tree UI (CRUD)
+- [x] Full Rules management UI
+- [x] Learning prompt after user correction
+- [x] Multi-level undo
+- [x] Category distribution chart on Dashboard
 
 ### Optional (Nice to Have, Do Not Implement Unless Core Is Complete)
 
