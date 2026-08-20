@@ -15,6 +15,8 @@ and, below the suggestion threshold, clears the category so the file is routed
 to the Review folder with no guess attached.
 """
 from __future__ import annotations
+import copy
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Optional
 
@@ -37,6 +39,7 @@ class ClassificationPipeline:
         categories: list[Category],
         settings: Optional[Any] = None,
         extractor: Optional[TextExtractor] = None,
+        cache_size: int = 512,
     ) -> None:
         self._settings = settings
         self._stage1 = FileTypeClassifier()
@@ -44,6 +47,12 @@ class ClassificationPipeline:
         self._tfidf = TfidfClassifier(categories)
         self._extractor = extractor or TextExtractor(settings)
         self._confidence = ConfidenceEvaluator()
+        self._cache_size = max(0, int(cache_size))
+        self._cache: OrderedDict[
+            tuple[str, int, int, float, float], ClassificationResult
+        ] = OrderedDict()
+        self._cache_hits = 0
+        self._cache_misses = 0
 
     # ── Public API ────────────────────────────────────────────────────────────
 
@@ -51,11 +60,60 @@ class ClassificationPipeline:
         """Rebuild the content models after the category tree changes."""
         self._filename = FilenameClassifier(categories)
         self._tfidf = TfidfClassifier(categories)
+        self._cache.clear()
+
+    def clear_cache(self) -> None:
+        """Drop cached classification results (e.g. after config changes)."""
+        self._cache.clear()
+
+    def cache_stats(self) -> dict[str, int]:
+        """Return cache diagnostics for profiling and tests."""
+        return {
+            "size": len(self._cache),
+            "hits": self._cache_hits,
+            "misses": self._cache_misses,
+        }
 
     def classify(self, file_path: Path) -> ClassificationResult:
         auto = float(self._setting("auto_confirm_threshold", 0.72))
         suggest = float(self._setting("suggest_threshold", 0.45))
+        key = self._cache_key(file_path, auto, suggest)
 
+        if key is not None:
+            cached = self._cache.get(key)
+            if cached is not None:
+                self._cache_hits += 1
+                self._cache.move_to_end(key)
+                return copy.deepcopy(cached)
+            self._cache_misses += 1
+
+        result = self._classify_uncached(file_path, auto, suggest)
+
+        if key is not None and self._cache_size > 0:
+            self._cache[key] = copy.deepcopy(result)
+            while len(self._cache) > self._cache_size:
+                self._cache.popitem(last=False)
+
+        return result
+
+    # ── Internals ─────────────────────────────────────────────────────────────
+
+    def _cache_key(
+        self, file_path: Path, auto: float, suggest: float
+    ) -> Optional[tuple[str, int, int, float, float]]:
+        try:
+            stat = file_path.stat()
+        except OSError:
+            return None
+        try:
+            name = str(file_path.resolve())
+        except OSError:
+            name = str(file_path.absolute())
+        return (name, stat.st_size, stat.st_mtime_ns, auto, suggest)
+
+    def _classify_uncached(
+        self, file_path: Path, auto: float, suggest: float
+    ) -> ClassificationResult:
         # Stage 1 — extension (definitive for non-document formats).
         stage1 = self._stage1.classify(file_path)
         if stage1.confidence >= auto:
@@ -82,7 +140,7 @@ class ClassificationPipeline:
         # Nothing specific enough — fall back to the extension's top-level hint.
         return self._confidence.evaluate(stage1)
 
-    # ── Internals ─────────────────────────────────────────────────────────────
+    # ── Content stage ─────────────────────────────────────────────────────────
 
     def _classify_content(self, file_path: Path) -> Optional[ClassificationResult]:
         if not self._extractor.supports(file_path):
