@@ -123,16 +123,26 @@ def _execute_move(src: Path, dst: Path) -> None:
         src.rename(dst)
     except OSError:
         # Cross-filesystem move — copy then delete
-        shutil.copy2(src, dst)
-        src_size = src.stat().st_size
-        dst_size = dst.stat().st_size
-        if src_size != dst_size:
-            dst.unlink(missing_ok=True)
-            raise OSError(
-                f"Copy verification failed: size mismatch "
-                f"(src={src_size} dst={dst_size}) for '{src.name}'"
-            )
-        src.unlink()
+        existed_before = dst.exists()
+        try:
+            shutil.copy2(src, dst)
+            src_size = src.stat().st_size
+            dst_size = dst.stat().st_size
+            if src_size != dst_size:
+                raise OSError(
+                    f"Copy verification failed: size mismatch "
+                    f"(src={src_size} dst={dst_size}) for '{src.name}'"
+                )
+            src.unlink()
+        except OSError:
+            # Roll back the partial copy so no truncated duplicate is left
+            # behind.  Never delete a pre-existing file under OVERWRITE.
+            if not existed_before:
+                try:
+                    dst.unlink(missing_ok=True)
+                except OSError:
+                    logger.debug("Could not remove partial copy: %s", dst)
+            raise
 
 
 def undo_move(op_destination: Path, op_source_dir: Path) -> MoveResult:
