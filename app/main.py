@@ -11,7 +11,9 @@ Bootstrap sequence:
   7. Launch QApplication + MainWindow
 """
 from __future__ import annotations
+import logging
 import sys
+import threading
 
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication, QMessageBox
@@ -69,11 +71,51 @@ def _bootstrap() -> tuple[Database, OrganizerService, MonitoringService]:
     return db, service, monitoring
 
 
+def _install_exception_hooks() -> None:
+    """
+    Log unhandled exceptions and keep the UI alive instead of crashing.
+
+    The first unhandled error raises a single modal dialog; later errors are
+    written to the rotating log so repeated failures cannot spam the user.
+    """
+    dialog_shown = False
+
+    def _handle(exc_type, exc, tb) -> None:
+        nonlocal dialog_shown
+        logging.getLogger("smartsort.crash").critical(
+            "Unhandled exception", exc_info=(exc_type, exc, tb)
+        )
+        if dialog_shown:
+            return
+        dialog_shown = True
+        try:
+            QMessageBox.critical(
+                None, "Unexpected Error",
+                f"SmartSort encountered an unexpected error:\n\n{exc}\n\n"
+                "The application will keep running. See the log file for "
+                "full details.",
+            )
+        except Exception:  # pragma: no cover - never crash the handler
+            pass
+
+    def _thread_handle(args) -> None:
+        name = args.thread.name if args.thread is not None else "unknown"
+        logging.getLogger("smartsort.thread").critical(
+            "Unhandled exception in thread '%s'", name,
+            exc_info=(args.exc_type, args.exc_value, args.exc_traceback),
+        )
+
+    sys.excepthook = _handle
+    threading.excepthook = _thread_handle
+
+
 def main() -> None:
     app = QApplication(sys.argv)
     app.setApplicationName("SmartSort")
     app.setOrganizationName("SmartSort")
     app.setApplicationVersion("0.1.0")
+
+    _install_exception_hooks()
 
     # Apply stylesheet before any window appears
     app.setStyleSheet(APP_STYLESHEET)
