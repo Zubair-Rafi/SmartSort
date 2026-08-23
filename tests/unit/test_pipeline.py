@@ -89,3 +89,95 @@ class TestEmptyCatalogue:
         result = pipeline.classify(path)
         assert result.category_path == "Documents"
         assert result.should_review is True
+
+
+class TestClassificationCache:
+    def test_repeat_classification_hits_cache(
+        self, pipeline: ClassificationPipeline, tmp_path: Path, monkeypatch
+    ) -> None:
+        path = tmp_path / "photo.jpg"
+        path.write_bytes(b"\xff\xd8fake")
+
+        calls = {"count": 0}
+        original = pipeline._stage1.classify
+
+        def counted(file_path):
+            calls["count"] += 1
+            return original(file_path)
+
+        monkeypatch.setattr(pipeline._stage1, "classify", counted)
+
+        first = pipeline.classify(path)
+        second = pipeline.classify(path)
+
+        assert calls["count"] == 1
+        assert second.category_path == first.category_path
+        assert pipeline.cache_stats() == {"size": 1, "hits": 1, "misses": 1}
+
+    def test_modified_file_misses_cache(
+        self, pipeline: ClassificationPipeline, tmp_path: Path, monkeypatch
+    ) -> None:
+        path = tmp_path / "photo.jpg"
+        path.write_bytes(b"\xff\xd8fake")
+
+        calls = {"count": 0}
+        original = pipeline._stage1.classify
+
+        def counted(file_path):
+            calls["count"] += 1
+            return original(file_path)
+
+        monkeypatch.setattr(pipeline._stage1, "classify", counted)
+
+        pipeline.classify(path)
+        path.write_bytes(b"\xff\xd8different")
+        pipeline.classify(path)
+
+        assert calls["count"] == 2
+        assert pipeline.cache_stats()["misses"] == 2
+
+    def test_refresh_invalidates_cache(
+        self, pipeline: ClassificationPipeline, tmp_path: Path, monkeypatch
+    ) -> None:
+        path = tmp_path / "photo.jpg"
+        path.write_bytes(b"\xff\xd8fake")
+
+        calls = {"count": 0}
+        original = pipeline._stage1.classify
+
+        def counted(file_path):
+            calls["count"] += 1
+            return original(file_path)
+
+        monkeypatch.setattr(pipeline._stage1, "classify", counted)
+
+        pipeline.classify(path)
+        pipeline.refresh([])
+        pipeline.classify(path)
+
+        assert calls["count"] == 2
+
+    def test_cached_results_are_isolated(
+        self, pipeline: ClassificationPipeline, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "photo.jpg"
+        path.write_bytes(b"\xff\xd8fake")
+
+        first = pipeline.classify(path)
+        first.alternatives.append(None)  # type: ignore[arg-type]
+        second = pipeline.classify(path)
+
+        assert first is not second
+        assert second.alternatives == []
+
+    def test_cache_is_bounded(self, tmp_db, tmp_path: Path) -> None:
+        seed_categories(tmp_db)
+        pipeline = ClassificationPipeline(
+            tmp_db.get_all_categories(), settings=StubConfig(), cache_size=1,
+        )
+        for name in ("one.jpg", "two.jpg"):
+            path = tmp_path / name
+            path.write_bytes(b"\xff\xd8fake")
+            pipeline.classify(path)
+
+        assert pipeline.cache_stats()["size"] == 1
