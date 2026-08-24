@@ -177,3 +177,28 @@ class TestSafeMove:
         assert result.success is True
         assert result.destination is not None
         assert result.destination.read_text() == "Hello, SmartSort!"
+
+    def test_cross_device_failure_cleans_partial_copy(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        src = self._make_src(tmp_path, content="important data")
+        dst_dir = tmp_path / "dst"
+
+        def raise_exdev(self, target):
+            raise OSError("EXDEV: cross-device link not permitted")
+
+        def bad_copy(source, destination, *args, **kwargs):
+            Path(destination).write_bytes(b"x")  # truncated partial copy
+            return destination
+
+        monkeypatch.setattr(Path, "rename", raise_exdev)
+        monkeypatch.setattr(
+            "app.core.file_ops.mover.shutil.copy2", bad_copy
+        )
+
+        result = safe_move(src, dst_dir)
+
+        assert result.success is False
+        assert result.error is not None
+        assert src.read_text() == "important data"
+        assert not (dst_dir / "file.pdf").exists()
