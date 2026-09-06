@@ -20,6 +20,7 @@ ENV/
 
 # PyInstaller
 *.spec
+!packaging/*.spec
 dist_pyinstaller/
 
 # IDE
