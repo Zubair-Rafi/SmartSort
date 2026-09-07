@@ -3,6 +3,7 @@ Category tree loader — reads categories_default.json and seeds the database.
 """
 from __future__ import annotations
 import json
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -12,7 +13,16 @@ from app.utils.logging_setup import get_logger
 
 logger = get_logger(__name__)
 
-_DEFAULT_JSON = Path(__file__).parent.parent.parent / "resources" / "categories_default.json"
+
+def _resource_root() -> Path:
+    """Return the resource root for source runs and PyInstaller bundles."""
+    bundled = getattr(sys, "_MEIPASS", None)
+    if bundled:
+        return Path(bundled)
+    return Path(__file__).resolve().parents[2]
+
+
+_DEFAULT_JSON = _resource_root() / "resources" / "categories_default.json"
 
 
 def _flatten(node: dict, parent_id: str | None, order: list[int]) -> list[Category]:
