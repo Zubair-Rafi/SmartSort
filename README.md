@@ -6,7 +6,7 @@ A lightweight, cross-platform desktop utility that automatically monitors, analy
 
 ---
 
-## Features (Milestones 1–6)
+## Features (Milestones 1–7)
 
 - **Extension-based classification** — 100+ file extensions mapped to a hierarchical category tree
 - **Filename keyword analysis** — descriptive names matched against category keywords
@@ -34,6 +34,7 @@ A lightweight, cross-platform desktop utility that automatically monitors, analy
 - **Temp-file handling** — `.part` / `.crdownload` files wait for the browser's final rename
 - **Live monitoring dashboard** — start/stop toggle, watch status, and a live event log
 - **Cross-platform** — Windows, Linux, macOS via a single codebase
+- **Packaged builds** — PyInstaller specs and build scripts for Windows, Linux, and macOS
 
 ## Quick Start
 
@@ -56,6 +57,34 @@ python -m app.main
 pip install -r requirements-dev.txt
 pytest tests/ -v
 ```
+
+## Building a Standalone Executable
+
+PyInstaller specs live in `packaging/`. Build scripts install
+`requirements-build.txt` and produce a self-contained folder in `dist/`.
+
+```powershell
+# Windows
+.\packaging\build_windows.ps1 -Clean
+# Output: dist\SmartSort\SmartSort.exe
+```
+
+```bash
+# Linux
+chmod +x packaging/build_linux.sh
+./packaging/build_linux.sh
+# Output: dist/SmartSort/SmartSort
+
+# macOS (.app bundle)
+chmod +x packaging/build_macos.sh
+./packaging/build_macos.sh
+# Output: dist/SmartSort.app
+```
+
+The specs bundle `resources/categories_default.json` and collect the
+platform-specific `watchdog` observer modules. `.github/workflows/ci.yml`
+runs the test suite on Windows, Linux, and macOS and builds the Windows/Linux
+artifacts on every push.
 
 ## Project Structure
 
@@ -83,6 +112,9 @@ smart-sort/
 ├── requirements.txt
 └── requirements-dev.txt
 ```
+
+PyInstaller specs and build scripts live in `packaging/`; cross-platform CI
+configuration lives in `.github/workflows/ci.yml`.
 
 ## OS Concepts Demonstrated
 
@@ -126,13 +158,28 @@ Auto-move · Suggest (Review Queue) · Manual review
 - [x] **M4** Custom rules — priority engine, built-in starters, Rules CRUD UI, learning prompt
 - [x] **M5** Full UI polish and notifications
 - [x] **M6** Undo, conflict handling, error recovery, caching, rotating logs
-- [ ] **M7** Cross-platform validation and packaging
+- [x] **M7** Cross-platform validation and packaging
 
 ## Platform Notes
 
-- **Windows**: Fully tested. Mandatory file locking used for download-detection.
-- **Linux**: Fully tested. `/proc/<pid>/fd` scanning for open-file detection.
-- **macOS**: Implemented but not yet tested on real hardware. Advisory locking only.
+### Windows
+- Full unit/integration suite passes on Windows (Python 3.13).
+- Data: `%LOCALAPPDATA%\SmartSort` · config: `%APPDATA%\SmartSort` · logs: `%LOCALAPPDATA%\SmartSort\Logs`.
+- Download detection uses mandatory file locking (open `rb` probe).
+- Build: `packaging\build_windows.ps1` → `dist\SmartSort\SmartSort.exe`.
+
+### Linux
+- XDG paths: `~/.config/smartsort`, `~/.local/share/smartsort`, `~/.cache/smartsort`.
+- Open-file detection scans `/proc/<pid>/fd`, with `fcntl` advisory locking as fallback.
+- For large download folders raise the inotify watch limit:
+  `sudo sysctl fs.inotify.max_user_watches=524288`.
+- Tests run on Ubuntu in CI; build: `packaging/build_linux.sh` → `dist/SmartSort/SmartSort`.
+
+### macOS
+- Data/config: `~/Library/Application Support/SmartSort` · logs: `~/Library/Logs/SmartSort`.
+- Advisory `fcntl` locking; `/proc` is unavailable.
+- Tests run on macOS in CI; build: `packaging/build_macos.sh` → `dist/SmartSort.app`.
+- Not manually validated on Apple hardware yet.
 
 ## Technology Stack
 
@@ -147,6 +194,7 @@ Auto-move · Suggest (Review Queue) · Manual review
 | Custom rules | Built-in priority condition engine (stdlib) |
 | Database | SQLite (stdlib) |
 | Paths | platformdirs + pathlib |
+| Packaging | PyInstaller (per-platform specs) |
 | Testing | pytest |
 
 ## License
