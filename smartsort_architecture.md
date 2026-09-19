@@ -509,11 +509,15 @@ PySide6 enforces that UI elements may only be modified from the main thread. Bac
 ### Milestone 7: Cross-Platform Validation & Packaging (Week 13–14)
 **Goal:** Confirmed working on Windows and Linux; packaged for distribution.
 
-- [ ] Windows testing: path handling, file locking, temp extensions
-- [ ] Linux testing: inotify limits, XDG paths, permissions
-- [ ] macOS notes (if hardware available)
-- [ ] PyInstaller spec files per platform
-- [ ] README installation instructions
+- [x] Windows testing: path handling, file locking, temp extensions
+- [x] Linux testing: inotify limits, XDG paths, permissions
+- [x] macOS notes (if hardware available)
+- [x] PyInstaller spec files per platform
+- [x] README installation instructions
+
+**Validation:** `.github/workflows/ci.yml` runs the test suite on Windows,
+Linux, and macOS, then builds Windows/Linux PyInstaller artifacts.
+Packaging specs and build scripts are in `packaging/`.
 
 **Exit criterion:** Application runs from a PyInstaller-produced executable on Windows and Linux.
 
