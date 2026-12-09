@@ -10,6 +10,8 @@ a ``Review`` subfolder of the watched directory and recorded with
   - Dismiss the item and leave it in the Review folder.
 """
 from __future__ import annotations
+import re
+from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
@@ -199,9 +201,37 @@ class ReviewQueueView(QWidget):
         if success:
             QMessageBox.information(self, "File Moved", message)
             self.review_resolved.emit()
+            self._offer_rule(op, category_path)
         else:
             QMessageBox.warning(self, "Move Failed", message)
         self.refresh()
+
+    def _offer_rule(self, op: FileOperation, category_path: str) -> None:
+        """Learning prompt: offer to encode a correction as a reusable rule."""
+        if op.category_path == category_path:
+            return
+        reply = QMessageBox.question(
+            self, "Create a Rule?",
+            f"Create a rule so similar files are sorted to:\n{category_path}\n"
+            "automatically next time?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes,
+        )
+        if reply != QMessageBox.Yes:
+            return
+
+        keyword, accepted = QInputDialog.getText(
+            self, "Create Rule", "Filename contains:",
+            text=_default_keyword(op.filename),
+        )
+        if not accepted:
+            return
+        success, message = self._service.create_filename_rule(
+            keyword, category_path
+        )
+        if success:
+            QMessageBox.information(self, "Rule Created", message)
+        else:
+            QMessageBox.warning(self, "Rule Not Created", message)
 
     def _dismiss(self, op: FileOperation) -> None:
         reply = QMessageBox.question(
@@ -225,3 +255,12 @@ def _item(text: str, tooltip: Optional[str] = None) -> QTableWidgetItem:
     if tooltip:
         item.setToolTip(tooltip)
     return item
+
+
+def _default_keyword(filename: str) -> str:
+    """Pick a plausible filename keyword for a newly created rule."""
+    stem = Path(filename).stem
+    for token in re.split(r"[^A-Za-z0-9]+", stem):
+        if len(token) >= 3 and token.isalpha():
+            return token.lower()
+    return stem.lower()
