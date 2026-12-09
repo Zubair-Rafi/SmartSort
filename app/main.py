@@ -19,6 +19,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from app.database.db import Database
 from app.platform import platform
 from app.services.category_loader import seed_categories
+from app.services.monitoring_service import MonitoringService
 from app.services.organizer_service import OrganizerService
 from app.ui.main_window import MainWindow
 from app.ui.stylesheet import APP_STYLESHEET
@@ -26,10 +27,10 @@ from app.utils.config import AppConfig
 from app.utils.logging_setup import get_logger, setup_logging
 
 
-def _bootstrap() -> tuple[Database, OrganizerService]:
+def _bootstrap() -> tuple[Database, OrganizerService, MonitoringService]:
     """
     Set up all application services before any UI is shown.
-    Returns the Database and OrganizerService instances.
+    Returns the Database, OrganizerService, and MonitoringService instances.
     """
     adapter = platform()
 
@@ -64,7 +65,8 @@ def _bootstrap() -> tuple[Database, OrganizerService]:
         cfg.set("first_run", False)
 
     service = OrganizerService(db)
-    return db, service
+    monitoring = MonitoringService(service)
+    return db, service, monitoring
 
 
 def main() -> None:
@@ -82,7 +84,7 @@ def main() -> None:
     app.setFont(font)
 
     try:
-        db, service = _bootstrap()
+        db, service, monitoring = _bootstrap()
     except Exception as exc:
         QMessageBox.critical(
             None, "Startup Error",
@@ -91,7 +93,7 @@ def main() -> None:
         )
         sys.exit(1)
 
-    window = MainWindow(db, service)
+    window = MainWindow(db, service, monitoring)
     window.show()
 
     exit_code = app.exec()

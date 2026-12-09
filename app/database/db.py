@@ -182,15 +182,15 @@ class Database:
                 filename, original_path, destination_path,
                 category_id, category_path, watch_path,
                 timestamp, status, classification_method,
-                confidence, explanation, error_details
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                confidence, explanation, error_details, should_review
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
             (
                 op.filename, op.original_path, op.destination_path,
                 op.category_id, op.category_path, op.watch_path,
                 op.timestamp.isoformat(), op.status.value,
                 op.classification_method.value, op.confidence,
-                op.explanation, op.error_details,
+                op.explanation, op.error_details, int(op.should_review),
             ),
         )
         self.conn.commit()
@@ -241,6 +241,59 @@ class Database:
             (status.value,),
         ).fetchone()[0]
 
+    # ── Review queue ──────────────────────────────────────────────────────────
+
+    def get_review_items(self, limit: int = 200) -> list[FileOperation]:
+        rows = self.conn.execute(
+            """
+            SELECT * FROM file_history
+            WHERE should_review = 1
+              AND status IN ('success', 'pending')
+            ORDER BY timestamp DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [self._row_to_operation(r) for r in rows]
+
+    def count_review_items(self) -> int:
+        return self.conn.execute(
+            """
+            SELECT COUNT(*) FROM file_history
+            WHERE should_review = 1
+              AND status IN ('success', 'pending')
+            """
+        ).fetchone()[0]
+
+    def resolve_review(
+        self,
+        op_id: int,
+        destination_path: str,
+        category_id: Optional[str],
+        category_path: Optional[str],
+    ) -> None:
+        self.conn.execute(
+            """
+            UPDATE file_history
+            SET should_review   = 0,
+                status          = 'success',
+                destination_path = ?,
+                category_id     = ?,
+                category_path   = ?,
+                error_details   = NULL
+            WHERE id = ?
+            """,
+            (destination_path, category_id, category_path, op_id),
+        )
+        self.conn.commit()
+
+    def dismiss_review(self, op_id: int) -> None:
+        self.conn.execute(
+            "UPDATE file_history SET should_review = 0 WHERE id = ?",
+            (op_id,),
+        )
+        self.conn.commit()
+
     def get_stats(self) -> dict[str, int]:
         """Return counts keyed by status."""
         rows = self.conn.execute(
@@ -267,4 +320,5 @@ class Database:
                 datetime.fromisoformat(row["undone_at"])
                 if row["undone_at"] else None
             ),
+            should_review=bool(row["should_review"]),
         )

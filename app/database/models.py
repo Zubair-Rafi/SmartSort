@@ -82,6 +82,7 @@ class FileOperation:
     explanation: str = ""
     error_details: Optional[str] = None
     undone_at: Optional[datetime] = None
+    should_review: bool = False
     id: int = -1               # Assigned by DB on insert
 
 

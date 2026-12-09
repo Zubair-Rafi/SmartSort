@@ -17,6 +17,7 @@ logger = get_logger(__name__)
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     # ── Monitoring ────────────────────────────────────────────────────────────
+    "monitoring_enabled": True,        # start watching automatically on launch
     "auto_organize": False,
     "stability_poll_interval": 2.0,    # seconds between stability polls
     "min_stable_duration": 5.0,        # seconds file must remain unchanged

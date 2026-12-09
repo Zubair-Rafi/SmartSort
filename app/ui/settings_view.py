@@ -17,7 +17,7 @@ from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
+    QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
     QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
     QMessageBox, QPushButton, QScrollArea, QSizePolicy,
     QSpinBox, QVBoxLayout, QWidget,
@@ -151,6 +151,35 @@ class SettingsView(QWidget):
             "How long a file must remain unchanged before it is processed.",
         ))
         layout.addWidget(perf_card)
+
+        # ── Section: Monitoring ───────────────────────────────────────────────
+        layout.addWidget(self._section("MONITORING"))
+
+        mon_card = self._card()
+        mon_inner = QVBoxLayout(mon_card)
+        mon_inner.setSpacing(12)
+
+        mon_hint = QLabel(
+            "SmartSort watches your directories and moves files automatically "
+            "once they finish downloading. Use the Dashboard to start/stop it."
+        )
+        mon_hint.setObjectName("muted_label")
+        mon_hint.setWordWrap(True)
+        mon_inner.addWidget(mon_hint)
+
+        self._monitor_check = QCheckBox("Start monitoring automatically on launch")
+        self._monitor_check.setChecked(bool(self._cfg.get("monitoring_enabled", True)))
+        self._monitor_check.toggled.connect(
+            lambda checked: self._cfg.set("monitoring_enabled", bool(checked))
+        )
+        mon_inner.addWidget(self._monitor_check)
+
+        mon_inner.addLayout(self._double_spin_row(
+            "Stability poll interval (s)",
+            "stability_poll_interval", 0.1, 10.0, 0.1,
+            "How often SmartSort checks whether a download has finished writing.",
+        ))
+        layout.addWidget(mon_card)
 
         # ── Section: Data ─────────────────────────────────────────────────────
         layout.addWidget(self._section("DATA"))

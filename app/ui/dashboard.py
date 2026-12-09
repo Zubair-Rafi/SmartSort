@@ -25,7 +25,9 @@ from PySide6.QtWidgets import (
 )
 
 from app.database.models import OperationStatus
+from app.services.monitoring_service import MonitorEvent, MonitoringService
 from app.services.organizer_service import OrganizeProgress, OrganizerService
+from app.utils.config import AppConfig
 from app.utils.logging_setup import get_logger
 
 logger = get_logger(__name__)
@@ -83,11 +85,24 @@ class _OrganizeWorker(QThread):
 class DashboardView(QWidget):
     """Main dashboard panel."""
 
-    def __init__(self, service: OrganizerService, parent: Optional[QWidget] = None):
+    # Emitted from background monitoring threads; Qt marshals these to the
+    # GUI thread automatically (queued connection), so widget updates are safe.
+    monitor_event_received = Signal(object)     # MonitorEvent
+    monitor_status_changed = Signal(bool, int)  # running, watched_count
+
+    def __init__(
+        self,
+        service: OrganizerService,
+        monitoring: Optional[MonitoringService] = None,
+        parent: Optional[QWidget] = None,
+    ):
         super().__init__(parent)
         self._service = service
+        self._monitoring = monitoring
         self._worker: Optional[_OrganizeWorker] = None
+        self._cfg = AppConfig.instance()
         self._setup_ui()
+        self._setup_monitoring()
         self.refresh_stats()
 
     # ── UI construction ───────────────────────────────────────────────────────
@@ -117,7 +132,13 @@ class DashboardView(QWidget):
         header.addWidget(self._organize_btn)
 
         root.addLayout(header)
-        root.addSpacing(24)
+        root.addSpacing(20)
+
+        # Monitoring status strip
+        self._monitor_card = self._build_monitor_card()
+        if self._monitor_card is not None:
+            root.addWidget(self._monitor_card)
+            root.addSpacing(16)
 
         # Stat cards
         cards_row = QHBoxLayout()
@@ -157,6 +178,42 @@ class DashboardView(QWidget):
 
         self._progress_frame.setVisible(False)
         root.addWidget(self._progress_frame)
+
+        # Live monitoring log
+        root.addSpacing(20)
+        live_header = QHBoxLayout()
+        live_lbl = QLabel("LIVE MONITORING LOG")
+        live_lbl.setObjectName("section_header")
+        self._live_count_lbl = QLabel("Waiting for new downloads…")
+        self._live_count_lbl.setObjectName("muted_label")
+        live_header.addWidget(live_lbl)
+        live_header.addStretch()
+        live_header.addWidget(self._live_count_lbl)
+        root.addLayout(live_header)
+        root.addSpacing(8)
+
+        self._live_table = QTableWidget()
+        self._live_table.setColumnCount(4)
+        self._live_table.setHorizontalHeaderLabels(
+            ["Time", "File", "Result", "Category"]
+        )
+        self._live_table.horizontalHeader().setSectionResizeMode(
+            0, self._live_table.horizontalHeader().ResizeMode.ResizeToContents
+        )
+        self._live_table.horizontalHeader().setSectionResizeMode(
+            1, self._live_table.horizontalHeader().ResizeMode.Stretch
+        )
+        self._live_table.horizontalHeader().setSectionResizeMode(
+            2, self._live_table.horizontalHeader().ResizeMode.ResizeToContents
+        )
+        self._live_table.horizontalHeader().setSectionResizeMode(
+            3, self._live_table.horizontalHeader().ResizeMode.ResizeToContents
+        )
+        self._live_table.setAlternatingRowColors(True)
+        self._live_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._live_table.verticalHeader().setVisible(False)
+        self._live_table.setFixedHeight(150)
+        root.addWidget(self._live_table)
 
         # Recent activity header
         act_header = QHBoxLayout()
@@ -229,13 +286,151 @@ class DashboardView(QWidget):
                 return child
         return None
 
+    # ── Monitoring ────────────────────────────────────────────────────────────
+
+    def _build_monitor_card(self) -> Optional[QFrame]:
+        if self._monitoring is None:
+            return None
+
+        card = QFrame()
+        card.setObjectName("stat_card")
+        layout = QHBoxLayout(card)
+        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(12)
+
+        self._monitor_dot = QLabel("⬤")
+        self._monitor_dot.setObjectName("status_dot_off")
+
+        col = QVBoxLayout()
+        col.setSpacing(2)
+        self._monitor_status_lbl = QLabel("Monitoring: Off")
+        self._monitor_status_lbl.setObjectName("stat_value")
+        self._monitor_pending_lbl = QLabel("Automatic organization of new downloads")
+        self._monitor_pending_lbl.setObjectName("muted_label")
+        col.addWidget(self._monitor_status_lbl)
+        col.addWidget(self._monitor_pending_lbl)
+
+        self._monitor_toggle_btn = QPushButton("Start Monitoring")
+        self._monitor_toggle_btn.setObjectName("secondary_btn")
+        self._monitor_toggle_btn.setFixedHeight(32)
+        self._monitor_toggle_btn.setCursor(Qt.PointingHandCursor)
+        self._monitor_toggle_btn.clicked.connect(self._toggle_monitoring)
+
+        layout.addWidget(self._monitor_dot)
+        layout.addLayout(col)
+        layout.addStretch()
+        layout.addWidget(self._monitor_toggle_btn)
+        return card
+
+    def _setup_monitoring(self) -> None:
+        if self._monitoring is None:
+            return
+        self.monitor_event_received.connect(self._on_monitor_event)
+        self.monitor_status_changed.connect(self._on_monitor_status)
+        self._monitoring.add_event_listener(self._relay_monitor_event)
+        self._monitoring.add_status_listener(self._relay_monitor_status)
+        self._on_monitor_status(
+            self._monitoring.is_running, self._monitoring.watched_count
+        )
+
+    def _relay_monitor_event(self, event: MonitorEvent) -> None:
+        # Called from a background thread — re-emit as a Qt signal.
+        self.monitor_event_received.emit(event)
+
+    def _relay_monitor_status(self, running: bool, watched: int) -> None:
+        self.monitor_status_changed.emit(running, watched)
+
+    def _on_monitor_status(self, running: bool, watched: int) -> None:
+        dot = getattr(self, "_monitor_dot", None)
+        if dot is None:
+            return
+        if running:
+            self._monitor_status_lbl.setText(
+                f"Monitoring: On — {watched} folder(s)"
+            )
+            dot.setObjectName("status_dot_on")
+            self._monitor_toggle_btn.setText("Stop Monitoring")
+            self._monitor_toggle_btn.setObjectName("danger_btn")
+        else:
+            self._monitor_status_lbl.setText("Monitoring: Off")
+            dot.setObjectName("status_dot_off")
+            self._monitor_toggle_btn.setText("Start Monitoring")
+            self._monitor_toggle_btn.setObjectName("secondary_btn")
+
+        for widget in (dot, self._monitor_toggle_btn):
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
+        self._update_pending_label()
+
+    def _on_monitor_event(self, event: MonitorEvent) -> None:
+        status = "Moved" if event.success and not event.skipped else (
+            "Skipped" if event.skipped else "Failed"
+        )
+        colour = "#3fb950" if event.success and not event.skipped else (
+            "#d29922" if event.skipped else "#f85149"
+        )
+
+        self._live_table.insertRow(0)
+        values = [
+            event.timestamp.strftime("%H:%M:%S"),
+            event.filename,
+            status,
+            event.category_path or "—",
+        ]
+        for col, text in enumerate(values):
+            item = QTableWidgetItem(text)
+            item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+            if col == 2:
+                item.setForeground(QColor(colour))
+            if col == 1:
+                item.setToolTip(f"{event.watch_root} — {event.detail}")
+            self._live_table.setItem(0, col, item)
+
+        while self._live_table.rowCount() > 100:
+            self._live_table.removeRow(self._live_table.rowCount() - 1)
+
+        self._live_count_lbl.setText(
+            f"{self._live_table.rowCount()} event(s) this session"
+        )
+        self.refresh_stats()
+
+    def _update_pending_label(self) -> None:
+        if self._monitoring is None or not hasattr(self, "_monitor_pending_lbl"):
+            return
+        if self._monitoring.is_running:
+            pending = self._monitoring.pending_count()
+            self._monitor_pending_lbl.setText(
+                f"Watching • {pending} file(s) stabilizing"
+            )
+        else:
+            self._monitor_pending_lbl.setText(
+                "Automatic organization of new downloads"
+            )
+
+    def _toggle_monitoring(self) -> None:
+        if self._monitoring is None:
+            return
+        if self._monitoring.is_running:
+            self._monitoring.stop()
+            self._cfg.set("monitoring_enabled", False)
+            return
+
+        if not self._service.get_watched_directories():
+            QMessageBox.warning(
+                self, "No Watched Directories",
+                "Add a directory to watch in Settings before starting monitoring.",
+            )
+            return
+        self._monitoring.start()
+        self._cfg.set("monitoring_enabled", True)
+
     # ── Data refresh ──────────────────────────────────────────────────────────
 
     def refresh_stats(self) -> None:
         stats = self._service.get_history_stats()
         total   = stats.get("success", 0)
         errors  = stats.get("failed",  0)
-        pending = stats.get("pending", 0)
+        review  = self._service.get_review_count()
 
         # Count today's successes
         today_count = 0
@@ -253,10 +448,11 @@ class DashboardView(QWidget):
 
         _set(self._card_total,  str(total))
         _set(self._card_today,  str(today_count))
-        _set(self._card_review, str(pending))
+        _set(self._card_review, str(review))
         _set(self._card_errors, str(errors))
 
         self._populate_activity_table()
+        self._update_pending_label()
 
     def _populate_activity_table(self) -> None:
         recent = self._service.get_recent_history(20)

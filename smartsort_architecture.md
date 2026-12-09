@@ -82,17 +82,19 @@ smart-sort/
 │   │   ├── classification/
 │   │   │   ├── pipeline.py        # Orchestrates stages 1-5
 │   │   │   ├── file_type.py       # Stage 1: extension + magic bytes
-│   │   │   ├── filename_analysis.py # Stage 2: pattern matching
-│   │   │   ├── metadata.py        # Stage 2b: PDF/DOCX/EXIF metadata
-│   │   │   ├── tfidf_classifier.py # Stage 4: scikit-learn classifier
+│   │   │   ├── filename_analysis.py # Stage 2: filename keyword matching
+│   │   │   ├── catalog.py         # Leaf-category corpus selection
+│   │   │   ├── text_tokens.py     # Tokenisation / normalisation
+│   │   │   ├── tfidf.py           # Stage 4: pure-Python TF-IDF
 │   │   │   ├── confidence.py      # Stage 5: threshold decisions
 │   │   │   └── base.py            # Abstract classifier interface
 │   │   ├── extraction/
+│   │   │   ├── base.py            # ExtractionLimits / ExtractionResult
 │   │   │   ├── extractor.py       # Factory / dispatcher
-│   │   │   ├── pdf_extractor.py   # pypdf
-│   │   │   ├── docx_extractor.py  # python-docx
-│   │   │   ├── epub_extractor.py  # ebooklib
-│   │   │   └── txt_extractor.py   # plain text
+│   │   │   ├── pdf_extractor.py   # pypdf + stdlib content-stream fallback
+│   │   │   ├── docx_extractor.py  # stdlib zipfile + XML
+│   │   │   ├── epub_extractor.py  # stdlib zipfile + HTML parser
+│   │   │   └── txt_extractor.py   # plain text / markdown / rst
 │   │   ├── rules/
 │   │   │   ├── rule_engine.py     # Priority-ordered evaluation
 │   │   │   ├── rule_model.py      # Rule dataclass / serialization
@@ -160,10 +162,10 @@ smart-sort/
 | GUI | PySide6 | ✅ Best choice. LGPL, native look-and-feel, Qt signals solve cross-thread UI safely. |
 | FS monitoring | watchdog | ✅ Abstracts inotify / ReadDirectoryChangesW / kqueue. Widely used. |
 | Path operations | pathlib | ✅ Mandatory for cross-platform correctness. |
-| PDF extraction | pypdf | ✅ Pure Python, lightweight, good for text + metadata. No binary dependency. |
-| DOCX extraction | python-docx | ✅ Standard, well-maintained. |
-| EPUB extraction | ebooklib | ⚠️ Less maintained but acceptable. Consider `zipfile` fallback (EPUB is a ZIP). |
-| Text analysis | scikit-learn | ✅ TF-IDF + cosine similarity is the right lightweight choice. |
+| PDF extraction | pypdf | ✅ Pure Python, lightweight, good for text + metadata. No binary dependency. Stdlib content-stream fallback if unavailable. |
+| DOCX extraction | stdlib `zipfile` + `xml.etree` | ✅ No dependency; reads `word/document.xml` text runs directly. |
+| EPUB extraction | stdlib `zipfile` + `html.parser` | ✅ No dependency; follows the OPF spine and strips HTML. Avoids `lxml`. |
+| Text analysis | Built-in TF-IDF | ✅ Pure-Python TF-IDF + cosine similarity; no numpy/scipy install. |
 | Database | SQLite (stdlib) | ✅ Zero additional dependency, single file, good for embedded use. |
 | Testing | pytest | ✅ Standard. |
 | Packaging | PyInstaller | ✅ Works on all three platforms. |
@@ -177,7 +179,7 @@ Extensions can be spoofed. Reading the first few magic bytes lets us correctly i
 **Do not add `Pillow` unless needed:**  
 Image EXIF metadata could be extracted for photos. However, images rarely need intelligent categorization — extension is sufficient. Only add `Pillow` if EXIF-based organization (by date, camera, GPS) is in scope.
 
-**`ebooklib` warning:** It depends on `lxml` which has binary wheels. Confirm this installs cleanly on all three platforms before committing to it.
+**Dependency-light extraction (implemented):** DOCX and EPUB are parsed directly with `zipfile` + `xml.etree` / `html.parser`, so `python-docx`, `ebooklib` and `lxml` are not required. PDF uses `pypdf` when available and falls back to a small content-stream scanner otherwise. TF-IDF is implemented in pure Python, avoiding `scikit-learn`/`numpy`/`scipy`.
 
 **Reject `watchfiles` (Rust-based alternative):** Watchdog is more established and pure Python. No reason to change.
 
@@ -189,15 +191,14 @@ Image EXIF metadata could be extracted for photos. However, images rarely need i
 PySide6>=6.7
 watchdog>=4.0
 pypdf>=4.0
-python-docx>=1.1
-ebooklib>=0.18
-scikit-learn>=1.4
 platformdirs>=4.0
 pytest>=8.0
 pytest-qt>=4.0
 ```
 
-Total install size: approximately 120–180 MB (dominated by PySide6 + scikit-learn's numpy/scipy). Acceptable for a desktop application.
+Total install size: approximately 60–90 MB (dominated by PySide6). Content analysis and text extraction use only the standard library.
+
+> Implementation note: current `requirements.txt` removes `python-docx`, `ebooklib`, `scikit-learn` and `numpy`; DOCX/EPUB parsing and TF-IDF are stdlib-only.
 
 ---
 
@@ -433,15 +434,15 @@ PySide6 enforces that UI elements may only be modified from the main thread. Bac
 ### Milestone 2: Filesystem Monitoring (Week 3–4)
 **Goal:** Automatic background monitoring with correct download-completion detection.
 
-- [ ] Watchdog integration + platform-appropriate observer selection
-- [ ] Download stability checker (size polling + lock detection)
-- [ ] Temporary extension detection (`.part`, `.crdownload`, etc.)
-- [ ] Rename event handling (temp → final filename)
-- [ ] Thread-safe event queue
-- [ ] In-flight deduplication cache
-- [ ] `ThreadPoolExecutor` worker pool
-- [ ] Dashboard: live monitoring status + event log
-- [ ] Integration tests using `tmp_path` + synthetic file writes
+- [x] Watchdog integration + platform-appropriate observer selection
+- [x] Download stability checker (size polling + lock detection)
+- [x] Temporary extension detection (`.part`, `.crdownload`, etc.)
+- [x] Rename event handling (temp → final filename)
+- [x] Thread-safe event queue
+- [x] In-flight deduplication cache
+- [x] `ThreadPoolExecutor` worker pool
+- [x] Dashboard: live monitoring status + event log
+- [x] Integration tests using `tmp_path` + synthetic file writes
 
 **Exit criterion:** Drop a file into the watched Downloads folder; the app correctly detects when it is stable, classifies by extension, and moves it — even if the file was written slowly.
 
@@ -450,14 +451,14 @@ PySide6 enforces that UI elements may only be modified from the main thread. Bac
 ### Milestone 3: Intelligent Classification (Week 5–6)
 **Goal:** Multi-stage classification pipeline with TF-IDF and confidence thresholds.
 
-- [ ] Stage 2: Filename keyword patterns
-- [ ] Stage 2b: PDF metadata extraction (pypdf), DOCX properties
-- [ ] Stage 3: Bounded text extraction (PDF, DOCX, EPUB, TXT) with size/page/char limits
-- [ ] Stage 4: TF-IDF vectorizer fitted on category descriptions
-- [ ] `ClassificationResult` dataclass (category, confidence, alternatives, explanation)
-- [ ] Stage 5: Confidence thresholds → auto-move vs. review queue
-- [ ] Review Queue UI panel
-- [ ] Unit tests for each extractor with sample documents
+- [x] Stage 2: Filename keyword patterns
+- [x] Stage 2b: PDF/DOCX/EPUB metadata and text extraction
+- [x] Stage 3: Bounded text extraction (PDF, DOCX, EPUB, TXT) with size/page/char/time limits
+- [x] Stage 4: TF-IDF vectorizer fitted on category descriptions (pure Python)
+- [x] `ClassificationResult` dataclass (category, confidence, alternatives, explanation)
+- [x] Stage 5: Confidence thresholds → auto-move vs. review queue
+- [x] Review Queue UI panel (accept / change / dismiss)
+- [x] Unit tests for each extractor with sample documents
 
 **Exit criterion:** Given a set of PDFs with different subjects, the classifier correctly routes most to appropriate subcategories; ambiguous files appear in the Review Queue.
 
@@ -526,15 +527,15 @@ PySide6 enforces that UI elements may only be modified from the main thread. Bac
 - [ ] Automatic Downloads folder monitoring (Watchdog)
 - [ ] Download-completion detection (stability checker)
 - [ ] Extension-based classification (Stage 1)
-- [ ] Filename keyword classification (Stage 2)
-- [ ] At least one document text extractor (PDF via pypdf)
-- [ ] TF-IDF classification (Stage 4)
-- [ ] Confidence-based routing (auto-move vs. Review Queue)
-- [ ] Safe file move with conflict resolution
-- [ ] Activity history (SQLite)
-- [ ] Basic undo (single level)
-- [ ] PySide6 UI with Dashboard, History, and Settings
-- [ ] Review Queue panel
+- [x] Filename keyword classification (Stage 2)
+- [x] At least one document text extractor (PDF via pypdf)
+- [x] TF-IDF classification (Stage 4)
+- [x] Confidence-based routing (auto-move vs. Review Queue)
+- [x] Safe file move with conflict resolution
+- [x] Activity history (SQLite)
+- [x] Basic undo (single level)
+- [x] PySide6 UI with Dashboard, History, and Settings
+- [x] Review Queue panel
 - [ ] Configurable thresholds
 - [ ] Cross-platform path handling
 - [ ] Unit tests for classification pipeline

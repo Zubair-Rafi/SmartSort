@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.database.db import Database
+from app.services.monitoring_service import MonitoringService
 from app.services.organizer_service import OrganizerService
 from app.ui.categories_view import CategoriesView
 from app.ui.dashboard import DashboardView
@@ -32,6 +33,7 @@ from app.ui.history_view import HistoryView
 from app.ui.review_queue import ReviewQueueView
 from app.ui.rules_view import RulesView
 from app.ui.settings_view import SettingsView
+from app.utils.config import AppConfig
 from app.utils.logging_setup import get_logger
 
 logger = get_logger(__name__)
@@ -56,11 +58,13 @@ class MainWindow(QMainWindow):
         self,
         db: Database,
         service: OrganizerService,
+        monitoring: Optional[MonitoringService] = None,
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
         self._db = db
         self._service = service
+        self._monitoring = monitoring
         self._nav_buttons: list[QPushButton] = []
 
         self.setWindowTitle("SmartSort — Intelligent Download Organizer")
@@ -69,6 +73,8 @@ class MainWindow(QMainWindow):
 
         self._build_ui()
         self._navigate_to(0)   # Start on Dashboard
+
+        self._setup_monitoring()
 
     # ── Layout construction ───────────────────────────────────────────────────
 
@@ -97,7 +103,7 @@ class MainWindow(QMainWindow):
         self._stack.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
         # Instantiate all views
-        self._dashboard_view  = DashboardView(self._service)
+        self._dashboard_view  = DashboardView(self._service, self._monitoring)
         self._history_view    = HistoryView(self._service)
         self._categories_view = CategoriesView(self._db)
         self._rules_view      = RulesView()
@@ -118,6 +124,8 @@ class MainWindow(QMainWindow):
 
         # Cross-view signals
         self._history_view.undo_performed.connect(self._dashboard_view.refresh_stats)
+        self._review_view.review_resolved.connect(self._dashboard_view.refresh_stats)
+        self._review_view.review_resolved.connect(self._history_view.refresh)
         self._settings_view.watched_dirs_changed.connect(self._on_dirs_changed)
 
     def _build_sidebar(self) -> QFrame:
@@ -187,17 +195,54 @@ class MainWindow(QMainWindow):
         if hasattr(view, "refresh"):
             view.refresh()  # type: ignore[union-attr]
 
+    # ── Monitoring ────────────────────────────────────────────────────────────
+
+    def _setup_monitoring(self) -> None:
+        """Register for status updates and auto-start if configured."""
+        if self._monitoring is None:
+            return
+
+        self._monitoring.add_status_listener(self._on_monitor_status)
+        self._on_monitor_status(
+            self._monitoring.is_running, self._monitoring.watched_count
+        )
+
+        cfg = AppConfig.instance()
+        if cfg.get("monitoring_enabled", True):
+            if self._service.get_watched_directories():
+                self._monitoring.start()
+
+    def _on_monitor_status(self, running: bool, watched: int) -> None:
+        if not hasattr(self, "_status_label"):
+            return
+        if running:
+            self._status_label.setText(
+                f"⬤  Monitoring: On\n{watched} folder(s) watched"
+            )
+            self._status_label.setObjectName("status_dot_on")
+        else:
+            self._status_label.setText("⬤  Monitoring: Off")
+            self._status_label.setObjectName("status_dot_off")
+        self._status_label.style().unpolish(self._status_label)
+        self._status_label.style().polish(self._status_label)
+
     # ── Signal handlers ───────────────────────────────────────────────────────
 
     def _on_dirs_changed(self) -> None:
         """Called when watched directories are added/removed in Settings."""
         logger.info("Watched directories changed — refreshing service.")
-        # In M2 this will also restart the Watchdog observer
+        if self._monitoring is not None and self._monitoring.is_running:
+            if self._service.get_watched_directories():
+                self._monitoring.restart()
+            else:
+                self._monitoring.stop()
         self._dashboard_view.refresh_stats()
 
     # ── Lifecycle ─────────────────────────────────────────────────────────────
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        logger.info("MainWindow closing — shutting down organizer service.")
+        logger.info("MainWindow closing — shutting down services.")
+        if self._monitoring is not None:
+            self._monitoring.stop()
         self._service.shutdown()
         event.accept()

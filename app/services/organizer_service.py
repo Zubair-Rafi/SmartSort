@@ -13,19 +13,19 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
-from app.core.classification.confidence import ConfidenceEvaluator
-from app.core.classification.file_type import FileTypeClassifier
+from app.core.classification.catalog import category_destinations
+from app.core.classification.pipeline import ClassificationPipeline
 from app.core.file_ops.conflict import ConflictStrategy
 from app.core.file_ops.mover import MoveResult, safe_move
 from app.core.history.history_service import HistoryService
 from app.core.sync.locks import global_path_locks
 from app.database.db import Database
-from app.database.models import ClassificationResult
+from app.database.models import ClassificationResult, FileOperation
 from app.utils.config import AppConfig
 from app.utils.logging_setup import get_logger
-from app.utils.path_utils import is_temp_file
+from app.utils.path_utils import is_temp_file, safe_resolve
 
 logger = get_logger(__name__)
 
@@ -50,12 +50,14 @@ class OrganizerService:
     In Milestone 2 it will also consume events from the Watchdog monitor.
     """
 
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: Database, config: Optional[Any] = None) -> None:
         self._db = db
         self._history = HistoryService(db)
-        self._stage1 = FileTypeClassifier()
-        self._confidence = ConfidenceEvaluator()
-        cfg = AppConfig.instance()
+        cfg = config or AppConfig.instance()
+        self._cfg = cfg
+        self._pipeline = ClassificationPipeline(
+            db.get_all_categories(), settings=cfg
+        )
         max_workers: int = cfg.get("max_workers", 2)
         self._executor = ThreadPoolExecutor(
             max_workers=max_workers,
@@ -76,14 +78,80 @@ class OrganizerService:
     def undo(self, op_id: int) -> tuple[bool, str]:
         return self._history.undo(op_id)
 
+    # ── Review queue ──────────────────────────────────────────────────────────
+
+    def get_review_items(self, limit: int = 200) -> list[FileOperation]:
+        return self._history.get_review_items(limit)
+
+    def get_review_count(self) -> int:
+        return self._history.count_review()
+
+    def get_category_destinations(self) -> list[str]:
+        """Leaf category destinations offered when re-classifying a file."""
+        return category_destinations(self._db.get_all_categories())
+
+    def resolve_review(
+        self, op_id: int, category_path: str
+    ) -> tuple[bool, str]:
+        """
+        Move a file out of the Review folder into *category_path* and clear
+        its review flag.  The move is conflict-safe and confined to the
+        original watched root.
+        """
+        op = self._db.get_operation(op_id)
+        if op is None:
+            return False, f"Operation ID {op_id} not found."
+        if op.destination_path is None:
+            return False, "This operation has no recorded file location."
+
+        src = Path(op.destination_path)
+        if not src.exists():
+            return False, (
+                f"File no longer exists at '{src}'.\n"
+                "It may have been moved or deleted externally."
+            )
+
+        watch_root = Path(op.watch_path)
+        dst_dir = safe_resolve(watch_root, category_path)
+        if dst_dir is None:
+            return False, f"Invalid category destination: {category_path}"
+
+        category = self._db.get_category_by_destination(category_path)
+        category_id = category.id if category else None
+
+        with global_path_locks.lock(src):
+            move = safe_move(
+                src=src,
+                dst_dir=dst_dir,
+                conflict_strategy=ConflictStrategy.RENAME,
+                base_dir=watch_root,
+            )
+
+        if not move.success:
+            return False, f"Move failed: {move.error}"
+
+        final_path = move.destination or (dst_dir / src.name)
+        self._history.resolve_review(
+            op_id, final_path, category_id, category_path
+        )
+        logger.info(
+            "Review resolved [op=%d]: '%s' → '%s'",
+            op_id, op.filename, category_path,
+        )
+        return True, f"Moved '{op.filename}' to '{category_path}'."
+
+    def dismiss_review(self, op_id: int) -> tuple[bool, str]:
+        op = self._db.get_operation(op_id)
+        if op is None:
+            return False, f"Operation ID {op_id} not found."
+        self._history.dismiss_review(op_id)
+        return True, f"Review dismissed for '{op.filename}'."
+
     # ── Classification ─────────────────────────────────────────────────────────
 
     def classify_file(self, file_path: Path) -> ClassificationResult:
-        """Run the current pipeline (Stage 1 only in M1)."""
-        result = self._stage1.classify(file_path)
-        # result is never None from FileTypeClassifier
-        assert result is not None
-        return self._confidence.evaluate(result)
+        """Run the multi-stage classification pipeline."""
+        return self._pipeline.classify(file_path)
 
     def get_destination(self, category_path: str, watch_root: Path) -> Path:
         """Resolve the absolute destination directory for a category."""
@@ -116,7 +184,7 @@ class OrganizerService:
         total: int,
         progress_callback: Optional[Callable[[OrganizeProgress], None]],
     ) -> bool:
-        cfg = AppConfig.instance()
+        cfg = self._cfg
         temp_exts: list[str] = cfg.get("temp_extensions", [])
 
         # Skip temp and missing files
@@ -137,12 +205,12 @@ class OrganizerService:
         # Record pending
         op_id = self._history.record_pending(file_path, watch_root, result)
 
-        # Determine destination
-        if result.category_path:
-            dst_dir = self.get_destination(result.category_path, watch_root)
-        else:
-            # Low-confidence → Review Queue
+        # Determine destination. Anything flagged for review is placed in the
+        # Review folder so the user can confirm or reclassify it.
+        if result.should_review or not result.category_path:
             dst_dir = watch_root / "Review"
+        else:
+            dst_dir = self.get_destination(result.category_path, watch_root)
 
         # Move
         move_result = safe_move(
@@ -199,7 +267,7 @@ class OrganizerService:
             logger.error("Watch root does not exist: %s", watch_root)
             return 0, 0
 
-        cfg = AppConfig.instance()
+        cfg = self._cfg
         temp_exts: list[str] = cfg.get("temp_extensions", [])
         files: list[Path] = []
 

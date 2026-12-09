@@ -6,13 +6,22 @@ A lightweight, cross-platform desktop utility that automatically monitors, analy
 
 ---
 
-## Features (Milestone 1)
+## Features (Milestones 1–3)
 
 - **Extension-based classification** — 100+ file extensions mapped to a hierarchical category tree
+- **Filename keyword analysis** — descriptive names matched against category keywords
+- **Metadata & content analysis** — bounded text extraction from PDF, DOCX, EPUB, TXT, MD, RST
+- **TF-IDF semantic classification** — pure-Python bag-of-words similarity over category descriptions/keywords
+- **Confidence routing** — auto-move, suggest, or send to the Review Queue based on tuned thresholds
+- **Interactive Review Queue** — accept the suggestion, move to another category, or dismiss
 - **Safe file moves** — atomic rename on same filesystem; copy-verify-delete across filesystems
 - **Conflict resolution** — automatic `file (1).pdf` renaming, never silent overwrites
 - **Activity history** — every operation recorded in SQLite with undo support
 - **Watched directory management** — add/remove directories from the Settings panel
+- **Automatic background monitoring** — Watchdog observers detect new files as they appear
+- **Download-completion detection** — size-polling stability checker + platform file-lock probe
+- **Temp-file handling** — `.part` / `.crdownload` files wait for the browser's final rename
+- **Live monitoring dashboard** — start/stop toggle, watch status, and a live event log
 - **Cross-platform** — Windows, Linux, macOS via a single codebase
 
 ## Quick Start
@@ -44,18 +53,21 @@ smart-sort/
 ├── app/
 │   ├── main.py                    # Entry point
 │   ├── core/
-│   │   ├── classification/        # 5-stage classification pipeline
+│   │   ├── classification/        # Multi-stage pipeline (extension → filename → TF-IDF)
+│   │   ├── extraction/            # Bounded PDF/DOCX/EPUB/TXT extractors
 │   │   ├── file_ops/              # safe_move, conflict resolution
+│   │   ├── monitoring/            # Watchdog, event queue, stability, dedup
 │   │   ├── history/               # Operation recording + undo
 │   │   └── sync/                  # Per-path locks (PathLockManager)
 │   ├── platform/                  # OS adapters (Windows/Linux/macOS)
-│   ├── database/                  # SQLite layer (WAL mode)
+│   ├── database/                  # SQLite layer (WAL mode + migrations)
 │   ├── services/                  # OrganizerService coordinator
 │   └── ui/                        # PySide6 panels
 ├── resources/
 │   └── categories_default.json   # Default category hierarchy
 ├── tests/
-│   └── unit/                     # pytest unit tests
+│   ├── unit/                     # pytest unit tests
+│   └── integration/              # Monitoring + classification workflows
 ├── requirements.txt
 └── requirements-dev.txt
 ```
@@ -70,7 +82,7 @@ smart-sort/
 | **Safe file I/O** | `safe_move()` — atomic rename vs. copy-verify-delete |
 | **Multithreading** | `ThreadPoolExecutor`, `QThread` workers |
 | **Synchronization** | `PathLockManager` (per-path mutex), `threading.RLock` on config |
-| **Memory management** | Bounded text extraction (Milestone 3) |
+| **Memory management** | Bounded extraction: size, page, character and time limits |
 | **OS abstraction** | `PlatformAdapter` hides Win/Linux/macOS differences |
 | **IPC via signals** | Qt signals carry results across thread boundaries |
 
@@ -81,22 +93,22 @@ File detected
      ↓
 Stage 1: Extension → category (zero I/O)
      ↓ (if confidence < auto_confirm_threshold)
-Stage 2: Filename keyword analysis           [Milestone 2]
+Stage 2: Filename keyword analysis
      ↓
-Stage 3: Document metadata extraction        [Milestone 3]
+Stage 3: Bounded document extraction (PDF/DOCX/EPUB/TXT)
      ↓
-Stage 4: TF-IDF semantic classification      [Milestone 3]
+Stage 4: TF-IDF semantic classification
      ↓
-Stage 5: Confidence threshold decision       [running]
+Stage 5: Confidence threshold decision
      ↓
-Auto-move or Review Queue
+Auto-move · Suggest (Review Queue) · Manual review
 ```
 
 ## Milestone Status
 
 - [x] **M1** Foundation — extension classification, safe moves, UI shell, SQLite history
-- [ ] **M2** Filesystem monitoring — Watchdog, download-completion detection
-- [ ] **M3** Intelligent classification — metadata, text extraction, TF-IDF
+- [x] **M2** Filesystem monitoring — Watchdog, download-completion detection, live dashboard
+- [x] **M3** Intelligent classification — filename/metadata/content analysis, TF-IDF, Review Queue
 - [ ] **M4** Custom rules and category management
 - [ ] **M5** Full UI polish and notifications
 - [ ] **M6** Undo, conflict handling, error recovery
@@ -114,10 +126,10 @@ Auto-move or Review Queue
 |---|---|
 | GUI | PySide6 |
 | FS monitoring | watchdog |
-| PDF extraction | pypdf |
-| DOCX extraction | python-docx |
-| EPUB extraction | ebooklib |
-| Text analysis | scikit-learn |
+| PDF extraction | pypdf (stdlib fallback) |
+| DOCX extraction | stdlib `zipfile` + `xml.etree` |
+| EPUB extraction | stdlib `zipfile` + `html.parser` |
+| Text analysis | Built-in pure-Python TF-IDF |
 | Database | SQLite (stdlib) |
 | Paths | platformdirs + pathlib |
 | Testing | pytest |
