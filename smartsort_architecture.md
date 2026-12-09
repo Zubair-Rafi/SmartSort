@@ -523,6 +523,24 @@ Packaging specs and build scripts are in `packaging/`.
 
 ---
 
+### Milestone 8: System Tray Integration (Optional Enhancement)
+**Goal:** Keep SmartSort running in the background with quick tray controls.
+
+- [x] Tray icon with Open, Organize Now, and Quit actions
+- [x] Close-to-tray behavior with a one-time notification
+- [x] "Close window to system tray" setting
+- [x] Tray notifications while the window is hidden
+- [x] Graceful fallback when no tray host is available
+
+**Validation:** UI code is compile-checked; manual runtime validation requires a
+desktop session with PySide6 installed. Linux tray visibility depends on the
+desktop environment's StatusNotifier/XEmbed support.
+
+**Exit criterion:** Closing the window hides it to the tray, monitoring continues,
+and tray Quit shuts down services cleanly.
+
+---
+
 ## 8. MVP Definition
 
 ### Essential (Must Have for a Passing Submission)
@@ -558,7 +576,7 @@ Packaging specs and build scripts are in `packaging/`.
 - [ ] EXIF-based image organization by date
 - [ ] macOS FSEvents testing and packaging
 - [ ] Advanced similarity (word embeddings — out of scope per spec)
-- [ ] System tray icon
+- [x] System tray icon
 - [ ] Browser extension integration
 - [ ] Network share monitoring
 

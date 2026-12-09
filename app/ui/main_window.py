@@ -33,6 +33,7 @@ from app.ui.history_view import HistoryView
 from app.ui.review_queue import ReviewQueueView
 from app.ui.rules_view import RulesView
 from app.ui.settings_view import SettingsView
+from app.ui.tray_icon import TrayIcon
 from app.utils.config import AppConfig
 from app.utils.logging_setup import get_logger
 
@@ -115,12 +116,16 @@ class MainWindow(QMainWindow):
         self._service = service
         self._monitoring = monitoring
         self._nav_buttons: list[QPushButton] = []
+        self._tray: Optional[TrayIcon] = None
+        self._tray_hint_shown = False
+        self._force_quit = False
 
         self.setWindowTitle("SmartSort — Intelligent Download Organizer")
         self.setMinimumSize(980, 660)
         self.resize(1160, 740)
 
         self._build_ui()
+        self._setup_tray()
         self._navigate_to(0)   # Start on Dashboard
 
         self.notification_requested.connect(self._show_notification)
@@ -240,6 +245,38 @@ class MainWindow(QMainWindow):
 
     # ── Navigation ────────────────────────────────────────────────────────────
 
+    def _setup_tray(self) -> None:
+        if not TrayIcon.is_available():
+            logger.info("System tray unavailable; closing will exit.")
+            return
+        try:
+            self._tray = TrayIcon(self)
+        except Exception:
+            logger.exception("Failed to initialise system tray icon.")
+            self._tray = None
+            return
+        self._tray.show_requested.connect(self._restore_window)
+        self._tray.organize_requested.connect(self._organize_from_tray)
+        self._tray.quit_requested.connect(self._quit_from_tray)
+        self._tray.set_tooltip("SmartSort - Intelligent Download Organizer")
+        self._tray.show()
+
+    def _restore_window(self) -> None:
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def _organize_from_tray(self) -> None:
+        self._restore_window()
+        self._navigate_to(0)
+        QTimer.singleShot(
+            0, lambda: self._dashboard_view.start_organize(confirm=True)
+        )
+
+    def _quit_from_tray(self) -> None:
+        self._force_quit = True
+        self.close()
+
     def _navigate_to(self, index: int) -> None:
         self._stack.setCurrentIndex(index)
         for i, btn in enumerate(self._nav_buttons):
@@ -285,6 +322,9 @@ class MainWindow(QMainWindow):
             self._status_label.setObjectName("status_dot_off")
         self._status_label.style().unpolish(self._status_label)
         self._status_label.style().polish(self._status_label)
+        if self._tray is not None:
+            state = "On" if running else "Off"
+            self._tray.set_tooltip(f"SmartSort - Monitoring: {state}")
 
     # ── Signal handlers ───────────────────────────────────────────────────────
 
@@ -333,6 +373,8 @@ class MainWindow(QMainWindow):
     def _show_notification(self, text: str, level: str) -> None:
         if hasattr(self, "_banner"):
             self._banner.show_message(text, level)
+        if self._tray is not None and not self.isVisible():
+            self._tray.notify("SmartSort", text, level)
 
     def _maybe_startup_organize(self) -> None:
         cfg = AppConfig.instance()
@@ -348,8 +390,27 @@ class MainWindow(QMainWindow):
     # ── Lifecycle ─────────────────────────────────────────────────────────────
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if (
+            not self._force_quit
+            and self._tray is not None
+            and bool(AppConfig.instance().get("minimize_to_tray", True))
+        ):
+            event.ignore()
+            self.hide()
+            if not self._tray_hint_shown:
+                self._tray.notify(
+                    "SmartSort",
+                    "SmartSort is still running. Use the tray icon to reopen "
+                    "or quit.",
+                )
+                self._tray_hint_shown = True
+            logger.info("Window hidden to system tray.")
+            return
+
         logger.info("MainWindow closing — shutting down services.")
         if self._monitoring is not None:
             self._monitoring.stop()
         self._service.shutdown()
+        if self._tray is not None:
+            self._tray.hide()
         event.accept()

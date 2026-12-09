@@ -254,6 +254,8 @@ class SettingsView(QWidget):
         ))
         layout.addWidget(notif_card)
 
+        self._build_tray_section(layout)
+
         # ── Section: Data ─────────────────────────────────────────────────────
         layout.addWidget(self._section("DATA"))
 
@@ -287,6 +289,25 @@ class SettingsView(QWidget):
         outer.addWidget(scroll)
 
     # ── Helpers ───────────────────────────────────────────────────────────────
+
+    def _build_tray_section(self, layout: QVBoxLayout) -> None:
+        layout.addWidget(self._section("SYSTEM TRAY"))
+        card = self._card()
+        inner = QVBoxLayout(card)
+        inner.setSpacing(10)
+
+        hint = QLabel(
+            "Keep SmartSort running in the background. The tray menu can "
+            "reopen the window, organize files now, or quit the application."
+        )
+        hint.setObjectName("muted_label")
+        hint.setWordWrap(True)
+        inner.addWidget(hint)
+        inner.addLayout(self._check_row(
+            "Close window to system tray", "minimize_to_tray",
+            "Hide the window instead of quitting so monitoring continues.",
+        ))
+        layout.addWidget(card)
 
     @staticmethod
     def _section(text: str) -> QLabel:

@@ -44,6 +44,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "notify_on_success": False,   # silent success — only count on dashboard
     "notify_on_review": True,
     "notify_on_error": True,
+    "minimize_to_tray": True,     # closing the window keeps monitoring active
 
     # ── First-run state ───────────────────────────────────────────────────
     "first_run": True,

@@ -6,7 +6,7 @@ A lightweight, cross-platform desktop utility that automatically monitors, analy
 
 ---
 
-## Features (Milestones 1–7)
+## Features (Milestones 1–8)
 
 - **Extension-based classification** — 100+ file extensions mapped to a hierarchical category tree
 - **Filename keyword analysis** — descriptive names matched against category keywords
@@ -35,6 +35,7 @@ A lightweight, cross-platform desktop utility that automatically monitors, analy
 - **Live monitoring dashboard** — start/stop toggle, watch status, and a live event log
 - **Cross-platform** — Windows, Linux, macOS via a single codebase
 - **Packaged builds** — PyInstaller specs and build scripts for Windows, Linux, and macOS
+- **System tray controls** — close to keep monitoring, reopen, organize now, or quit from the tray
 
 ## Quick Start
 
@@ -103,7 +104,7 @@ smart-sort/
 │   ├── platform/                  # OS adapters (Windows/Linux/macOS)
 │   ├── database/                  # SQLite layer (WAL mode + migrations)
 │   ├── services/                  # OrganizerService coordinator
-│   └── ui/                        # PySide6 panels
+│   └── ui/                        # PySide6 panels + system tray
 ├── resources/
 │   └── categories_default.json   # Default category hierarchy
 ├── tests/
@@ -159,6 +160,7 @@ Auto-move · Suggest (Review Queue) · Manual review
 - [x] **M5** Full UI polish and notifications
 - [x] **M6** Undo, conflict handling, error recovery, caching, rotating logs
 - [x] **M7** Cross-platform validation and packaging
+- [x] **M8** System tray integration
 
 ## Platform Notes
 
@@ -174,11 +176,13 @@ Auto-move · Suggest (Review Queue) · Manual review
 - For large download folders raise the inotify watch limit:
   `sudo sysctl fs.inotify.max_user_watches=524288`.
 - Tests run on Ubuntu in CI; build: `packaging/build_linux.sh` → `dist/SmartSort/SmartSort`.
+- Tray support needs a StatusNotifier/XEmbed host; GNOME may require an extension.
 
 ### macOS
 - Data/config: `~/Library/Application Support/SmartSort` · logs: `~/Library/Logs/SmartSort`.
 - Advisory `fcntl` locking; `/proc` is unavailable.
 - Tests run on macOS in CI; build: `packaging/build_macos.sh` → `dist/SmartSort.app`.
+- Tray icon appears in the macOS menu bar.
 - Not manually validated on Apple hardware yet.
 
 ## Technology Stack
