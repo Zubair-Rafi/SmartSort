@@ -106,7 +106,7 @@ class MainWindow(QMainWindow):
         self._dashboard_view  = DashboardView(self._service, self._monitoring)
         self._history_view    = HistoryView(self._service)
         self._categories_view = CategoriesView(self._db)
-        self._rules_view      = RulesView()
+        self._rules_view      = RulesView(self._db, self._service)
         self._review_view     = ReviewQueueView(self._service)
         self._settings_view   = SettingsView(self._db)
 
