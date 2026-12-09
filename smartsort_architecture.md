@@ -96,9 +96,8 @@ smart-sort/
 │   │   │   ├── epub_extractor.py  # stdlib zipfile + HTML parser
 │   │   │   └── txt_extractor.py   # plain text / markdown / rst
 │   │   ├── rules/
-│   │   │   ├── rule_engine.py     # Priority-ordered evaluation
-│   │   │   ├── rule_model.py      # Rule dataclass / serialization
-│   │   │   └── built_in_rules.py  # Defaults (editable)
+│   │   │   ├── rule_engine.py     # Priority-ordered condition evaluation
+│   │   │   └── built_in_rules.py  # Optional starter rules (models.Rule is canonical)
 │   │   ├── file_ops/
 │   │   │   ├── mover.py           # safe_move, cross-fs detection
 │   │   │   ├── conflict.py        # Rename strategy
@@ -467,13 +466,13 @@ PySide6 enforces that UI elements may only be modified from the main thread. Bac
 ### Milestone 4: Custom Rules (Week 7–8)
 **Goal:** User-defined rules override or supplement automatic classification.
 
-- [ ] `Rule` dataclass (conditions: extension, filename pattern, size, keyword, classifier result)
-- [ ] `RuleEngine` with priority ordering
-- [ ] Built-in default rules (editable)
-- [ ] Rules CRUD UI panel
-- [ ] Enable/disable individual rules
-- [ ] Learning prompt: "Create a rule for similar files?" after user correction
-- [ ] Rule conflict logging
+- [x] `Rule` dataclass (conditions: extension, filename pattern, size, keyword, classifier result)
+- [x] `RuleEngine` with priority ordering
+- [x] Built-in default rules (editable)
+- [x] Rules CRUD UI panel
+- [x] Enable/disable individual rules
+- [x] Learning prompt: "Create a rule for similar files?" after user correction
+- [x] Rule conflict logging
 
 **Exit criterion:** User creates a rule "filename contains 'invoice' → Documents/Invoices"; all matching files route correctly regardless of classifier output.
 
