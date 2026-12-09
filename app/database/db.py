@@ -369,6 +369,21 @@ class Database:
         ).fetchall()
         return {r["status"]: r["cnt"] for r in rows}
 
+    def get_category_counts(self, limit: int = 12) -> list[tuple[str, int]]:
+        """Return the most-used destination categories by successful moves."""
+        rows = self.conn.execute(
+            """
+            SELECT category_path AS category, COUNT(*) AS cnt
+            FROM file_history
+            WHERE status = 'success' AND category_path IS NOT NULL
+            GROUP BY category_path
+            ORDER BY cnt DESC, category ASC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [(r["category"], r["cnt"]) for r in rows]
+
     def _row_to_operation(self, row: sqlite3.Row) -> FileOperation:
         return FileOperation(
             id=row["id"],
