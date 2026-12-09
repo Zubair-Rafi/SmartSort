@@ -172,6 +172,74 @@ class Database:
             added_at=datetime.fromisoformat(row["added_at"]),
         )
 
+    # ── Rule operations ───────────────────────────────────────────────────────
+
+    def upsert_rule(self, rule: Rule) -> None:
+        self.conn.execute(
+            """
+            INSERT INTO rules
+                (id, name, description, priority, enabled, conditions,
+                 action_category_id, created_at, updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET
+                name               = excluded.name,
+                description        = excluded.description,
+                priority           = excluded.priority,
+                enabled            = excluded.enabled,
+                conditions         = excluded.conditions,
+                action_category_id = excluded.action_category_id,
+                updated_at         = excluded.updated_at
+            """,
+            (
+                rule.id, rule.name, rule.description, rule.priority,
+                int(rule.enabled), json.dumps(rule.conditions),
+                rule.action_category_id,
+                rule.created_at.isoformat(), rule.updated_at.isoformat(),
+            ),
+        )
+        self.conn.commit()
+
+    def get_all_rules(self, enabled_only: bool = False) -> list[Rule]:
+        query = "SELECT * FROM rules"
+        if enabled_only:
+            query += " WHERE enabled = 1"
+        query += " ORDER BY priority DESC, name"
+        rows = self.conn.execute(query).fetchall()
+        return [self._row_to_rule(r) for r in rows]
+
+    def get_rule(self, rule_id: str) -> Optional[Rule]:
+        row = self.conn.execute(
+            "SELECT * FROM rules WHERE id = ?", (rule_id,)
+        ).fetchone()
+        return self._row_to_rule(row) if row else None
+
+    def delete_rule(self, rule_id: str) -> None:
+        self.conn.execute("DELETE FROM rules WHERE id = ?", (rule_id,))
+        self.conn.commit()
+
+    def set_rule_enabled(self, rule_id: str, enabled: bool) -> None:
+        self.conn.execute(
+            "UPDATE rules SET enabled = ?, updated_at = ? WHERE id = ?",
+            (int(enabled), datetime.now().isoformat(), rule_id),
+        )
+        self.conn.commit()
+
+    def count_rules(self) -> int:
+        return self.conn.execute("SELECT COUNT(*) FROM rules").fetchone()[0]
+
+    def _row_to_rule(self, row: sqlite3.Row) -> Rule:
+        return Rule(
+            id=row["id"],
+            name=row["name"],
+            description=row["description"],
+            priority=row["priority"],
+            enabled=bool(row["enabled"]),
+            conditions=json.loads(row["conditions"]),
+            action_category_id=row["action_category_id"],
+            created_at=datetime.fromisoformat(row["created_at"]),
+            updated_at=datetime.fromisoformat(row["updated_at"]),
+        )
+
     # ── History / file operation records ──────────────────────────────────────
 
     def record_operation(self, op: FileOperation) -> int:
