@@ -12,17 +12,23 @@ import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
+from uuid import uuid4
 
 from app.core.classification.catalog import category_destinations
 from app.core.classification.pipeline import ClassificationPipeline
 from app.core.file_ops.conflict import ConflictStrategy
 from app.core.file_ops.mover import MoveResult, safe_move
 from app.core.history.history_service import HistoryService
+from app.core.rules.built_in_rules import default_rules
+from app.core.rules.rule_engine import RuleContext, RuleEngine, RuleMatch
 from app.core.sync.locks import global_path_locks
 from app.database.db import Database
-from app.database.models import ClassificationResult, FileOperation
+from app.database.models import (
+    ClassificationMethod, ClassificationResult, FileOperation, Rule,
+)
 from app.utils.config import AppConfig
 from app.utils.logging_setup import get_logger
 from app.utils.path_utils import is_temp_file, safe_resolve
@@ -55,8 +61,10 @@ class OrganizerService:
         self._history = HistoryService(db)
         cfg = config or AppConfig.instance()
         self._cfg = cfg
-        self._pipeline = ClassificationPipeline(
-            db.get_all_categories(), settings=cfg
+        categories = db.get_all_categories()
+        self._pipeline = ClassificationPipeline(categories, settings=cfg)
+        self._rules = RuleEngine(
+            db.get_all_rules(), categories, settings=cfg
         )
         max_workers: int = cfg.get("max_workers", 2)
         self._executor = ThreadPoolExecutor(
@@ -147,11 +155,114 @@ class OrganizerService:
         self._history.dismiss_review(op_id)
         return True, f"Review dismissed for '{op.filename}'."
 
+    # ── Custom rules ──────────────────────────────────────────────────────────
+
+    def get_rules(self) -> list[Rule]:
+        return self._db.get_all_rules()
+
+    def save_rule(self, rule: Rule) -> None:
+        self._db.upsert_rule(rule)
+        self.refresh_rules()
+
+    def delete_rule(self, rule_id: str) -> None:
+        self._db.delete_rule(rule_id)
+        self.refresh_rules()
+
+    def set_rule_enabled(self, rule_id: str, enabled: bool) -> None:
+        self._db.set_rule_enabled(rule_id, enabled)
+        self.refresh_rules()
+
+    def load_default_rules(self) -> int:
+        """Insert the built-in starter rules (idempotent) and reload the engine."""
+        rules = default_rules()
+        for rule in rules:
+            if self._db.get_rule(rule.id) is None:
+                self._db.upsert_rule(rule)
+        self.refresh_rules()
+        return len(rules)
+
+    def refresh_rules(self) -> None:
+        self._rules.refresh(
+            self._db.get_all_rules(), self._db.get_all_categories()
+        )
+
+    def create_filename_rule(
+        self,
+        keyword: str,
+        category_path: str,
+        name: Optional[str] = None,
+        priority: int = 100,
+    ) -> tuple[bool, str]:
+        """Create a ``filename_contains`` rule learned from a correction."""
+        keyword = keyword.strip()
+        if not keyword:
+            return False, "A keyword is required."
+
+        category = self._db.get_category_by_destination(category_path)
+        if category is None:
+            return False, f"Unknown category destination: {category_path}"
+
+        now = datetime.now()
+        rule = Rule(
+            id=str(uuid4()),
+            name=name or f"{category.name}: contains '{keyword}'",
+            priority=priority,
+            conditions=[{"type": "filename_contains", "value": keyword}],
+            action_category_id=category.id,
+            description=(
+                f"Created from a Review Queue correction so files whose name "
+                f"contains '{keyword}' go to {category_path}."
+            ),
+            enabled=True,
+            created_at=now,
+            updated_at=now,
+        )
+        self.save_rule(rule)
+        return True, (
+            f"Rule created: filename contains '{keyword}' → {category_path}."
+        )
+
     # ── Classification ─────────────────────────────────────────────────────────
 
     def classify_file(self, file_path: Path) -> ClassificationResult:
-        """Run the multi-stage classification pipeline."""
-        return self._pipeline.classify(file_path)
+        """
+        Classify a file, letting user rules override the automatic pipeline.
+
+        Rules that do not depend on the classifier run first (cheap, no disk
+        I/O beyond a stat).  The pipeline then runs, and rules that reference
+        its result are evaluated a second time.
+        """
+        try:
+            size = file_path.stat().st_size
+        except OSError:
+            size = 0
+
+        context = RuleContext(file_path=file_path, size=size)
+
+        early = self._rules.evaluate(context)
+        if early is not None:
+            return self._rule_result(early)
+
+        result = self._pipeline.classify(file_path)
+        context.pipeline_result = result
+
+        late = self._rules.evaluate(context)
+        if late is not None:
+            return self._rule_result(late)
+
+        return result
+
+    @staticmethod
+    def _rule_result(match: RuleMatch) -> ClassificationResult:
+        return ClassificationResult(
+            category_id=match.category.id,
+            category_path=match.category.destination,
+            confidence=1.0,
+            method=ClassificationMethod.RULE,
+            explanation=match.explanation,
+            alternatives=[],
+            should_review=False,
+        )
 
     def get_destination(self, category_path: str, watch_root: Path) -> Path:
         """Resolve the absolute destination directory for a category."""
