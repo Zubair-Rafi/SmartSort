@@ -84,18 +84,19 @@ _EXT_MAP: dict[str, tuple[str, float]] = {
     ".ppt": ("documents-presentations", 1.0), ".pptx":("documents-presentations", 1.0),
     ".odp": ("documents-presentations", 1.0),
 
-    # Office documents — lower confidence to invite content analysis ──────────
-    ".doc": ("documents", 0.8), ".docx":("documents", 0.8),
-    ".odt": ("documents", 0.8), ".rtf": ("documents", 0.8),
-    ".txt": ("documents", 0.6), ".md":  ("documents", 0.7),
-    ".rst": ("documents", 0.7),
+    # Office documents — below the auto-confirm threshold so that the
+    # filename / content stages can refine them into a subcategory ────────────
+    ".doc": ("documents", 0.55), ".docx":("documents", 0.55),
+    ".odt": ("documents", 0.55), ".rtf": ("documents", 0.55),
+    ".txt": ("documents", 0.5), ".md":  ("documents", 0.55),
+    ".rst": ("documents", 0.55),
 
     # PDFs — can be anything; invite content analysis ─────────────────────────
     ".pdf": ("documents", 0.5),
 
     # E-books — invite content analysis for subcategory ───────────────────────
-    ".epub": ("books", 0.6), ".mobi": ("books", 0.7),
-    ".azw":  ("books", 0.8), ".azw3": ("books", 0.8), ".fb2": ("books", 0.8),
+    ".epub": ("books", 0.6), ".mobi": ("books", 0.65),
+    ".azw":  ("books", 0.65), ".azw3": ("books", 0.65), ".fb2": ("books", 0.65),
 }
 
 # Human-readable path for each built-in category ID

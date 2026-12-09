@@ -47,6 +47,7 @@ class HistoryService:
             classification_method=result.method,
             confidence=result.confidence,
             explanation=result.explanation,
+            should_review=result.should_review,
         )
         return self._db.record_operation(op)
 
@@ -72,6 +73,28 @@ class HistoryService:
 
     def get_stats(self) -> dict[str, int]:
         return self._db.get_stats()
+
+    # ── Review queue ──────────────────────────────────────────────────────────
+
+    def get_review_items(self, limit: int = 200) -> list[FileOperation]:
+        return self._db.get_review_items(limit)
+
+    def count_review(self) -> int:
+        return self._db.count_review_items()
+
+    def resolve_review(
+        self,
+        op_id: int,
+        destination: Path,
+        category_id: Optional[str],
+        category_path: Optional[str],
+    ) -> None:
+        self._db.resolve_review(
+            op_id, str(destination), category_id, category_path
+        )
+
+    def dismiss_review(self, op_id: int) -> None:
+        self._db.dismiss_review(op_id)
 
     # ── Undo ──────────────────────────────────────────────────────────────────
 
