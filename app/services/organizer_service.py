@@ -46,6 +46,7 @@ class OrganizeProgress:
     error: Optional[str]
     files_processed: int
     files_total: int
+    should_review: bool = False
 
 
 class OrganizerService:
@@ -79,6 +80,9 @@ class OrganizerService:
 
     def get_history_stats(self) -> dict[str, int]:
         return self._history.get_stats()
+
+    def get_category_counts(self, limit: int = 12) -> list[tuple[str, int]]:
+        return self._db.get_category_counts(limit)
 
     def get_recent_history(self, limit: int = 100):
         return self._history.get_recent(limit)
@@ -185,6 +189,12 @@ class OrganizerService:
         self._rules.refresh(
             self._db.get_all_rules(), self._db.get_all_categories()
         )
+
+    def refresh_categories(self) -> None:
+        """Rebuild classifier models after the category tree is edited."""
+        categories = self._db.get_all_categories()
+        self._pipeline.refresh(categories)
+        self._rules.refresh(self._db.get_all_rules(), categories)
 
     def create_filename_rule(
         self,
@@ -340,6 +350,7 @@ class OrganizerService:
             error=move_result.error,
             files_processed=index + 1,
             files_total=total,
+            should_review=result.should_review or not result.category_path,
         )
 
         if move_result.success and not move_result.skipped:
