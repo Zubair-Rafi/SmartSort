@@ -12,6 +12,8 @@ A lightweight, cross-platform desktop utility that automatically monitors, analy
 - **Filename keyword analysis** — descriptive names matched against category keywords
 - **Metadata & content analysis** — bounded text extraction from PDF, DOCX, EPUB, TXT, MD, RST
 - **TF-IDF semantic classification** — pure-Python bag-of-words similarity over category descriptions/keywords
+- **Custom rules engine** — priority-ordered user rules override the classifier; create, edit, enable/disable, and reorder from the Rules panel
+- **Rule learning prompt** — after correcting a file in the Review Queue, optionally encode the correction as a reusable filename rule
 - **Confidence routing** — auto-move, suggest, or send to the Review Queue based on tuned thresholds
 - **Interactive Review Queue** — accept the suggestion, move to another category, or dismiss
 - **Safe file moves** — atomic rename on same filesystem; copy-verify-delete across filesystems
@@ -55,6 +57,7 @@ smart-sort/
 │   ├── core/
 │   │   ├── classification/        # Multi-stage pipeline (extension → filename → TF-IDF)
 │   │   ├── extraction/            # Bounded PDF/DOCX/EPUB/TXT extractors
+│   │   ├── rules/                 # Priority rule engine + starter rules
 │   │   ├── file_ops/              # safe_move, conflict resolution
 │   │   ├── monitoring/            # Watchdog, event queue, stability, dedup
 │   │   ├── history/               # Operation recording + undo
@@ -91,6 +94,8 @@ smart-sort/
 ```
 File detected
      ↓
+Stage 0: User rules (highest priority match wins)
+     ↓ (no rule matched)
 Stage 1: Extension → category (zero I/O)
      ↓ (if confidence < auto_confirm_threshold)
 Stage 2: Filename keyword analysis
@@ -109,7 +114,7 @@ Auto-move · Suggest (Review Queue) · Manual review
 - [x] **M1** Foundation — extension classification, safe moves, UI shell, SQLite history
 - [x] **M2** Filesystem monitoring — Watchdog, download-completion detection, live dashboard
 - [x] **M3** Intelligent classification — filename/metadata/content analysis, TF-IDF, Review Queue
-- [ ] **M4** Custom rules and category management
+- [x] **M4** Custom rules — priority engine, built-in starters, Rules CRUD UI, learning prompt
 - [ ] **M5** Full UI polish and notifications
 - [ ] **M6** Undo, conflict handling, error recovery
 - [ ] **M7** Cross-platform validation and packaging
@@ -130,6 +135,7 @@ Auto-move · Suggest (Review Queue) · Manual review
 | DOCX extraction | stdlib `zipfile` + `xml.etree` |
 | EPUB extraction | stdlib `zipfile` + `html.parser` |
 | Text analysis | Built-in pure-Python TF-IDF |
+| Custom rules | Built-in priority condition engine (stdlib) |
 | Database | SQLite (stdlib) |
 | Paths | platformdirs + pathlib |
 | Testing | pytest |
