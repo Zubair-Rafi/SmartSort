@@ -481,13 +481,13 @@ PySide6 enforces that UI elements may only be modified from the main thread. Bac
 ### Milestone 5: Full UI Polish (Week 9–10)
 **Goal:** All UI panels functional and usable.
 
-- [ ] Dashboard: stats, recent activity, category distribution chart
-- [ ] Activity History: filterable list, original/destination paths
-- [ ] Categories: editable tree with CRUD
-- [ ] Rules: full rule management UI
-- [ ] Settings: all configurable parameters
-- [ ] Error/warning notifications
-- [ ] Non-blocking UI during classification (progress indicators)
+- [x] Dashboard: stats, recent activity, category distribution chart
+- [x] Activity History: filterable list, original/destination paths
+- [x] Categories: editable tree with CRUD
+- [x] Rules: full rule management UI
+- [x] Settings: all configurable parameters
+- [x] Error/warning notifications
+- [x] Non-blocking UI during classification (progress indicators)
 
 **Exit criterion:** A user unfamiliar with the project can navigate all panels and understand what the application is doing.
 
