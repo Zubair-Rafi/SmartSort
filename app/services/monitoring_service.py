@@ -60,6 +60,7 @@ class MonitorEvent:
     skipped: bool
     category_path: Optional[str]
     detail: str
+    should_review: bool = False
     timestamp: datetime = field(default_factory=datetime.now)
 
 
@@ -351,6 +352,7 @@ class MonitoringService:
 
         success = skipped = False
         category_path: Optional[str] = None
+        should_review = False
         detail = ""
 
         try:
@@ -370,6 +372,7 @@ class MonitoringService:
                 success = bool(getattr(progress, "success", False))
                 skipped = bool(getattr(progress, "skipped", False))
                 category_path = getattr(progress, "category_path", None)
+                should_review = bool(getattr(progress, "should_review", False))
                 error = getattr(progress, "error", None)
                 if error:
                     detail = str(error)
@@ -392,6 +395,7 @@ class MonitoringService:
                 skipped=skipped,
                 category_path=category_path,
                 detail=detail,
+                should_review=should_review,
             )
         )
 
