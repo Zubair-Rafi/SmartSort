@@ -284,4 +284,35 @@ QMessageBox QPushButton {
     min-width: 70px;
 }
 QMessageBox QPushButton:hover { background-color: #2d333b; }
+
+/* ── Notification banner ───────────────────────────────────────────────── */
+#notification_banner {
+    border: none;
+    border-bottom: 1px solid #30363d;
+    background-color: #161b22;
+}
+#notification_banner[level="info"] {
+    background-color: rgba(56, 139, 253, 0.15);
+    border-bottom: 1px solid #1f6feb;
+}
+#notification_banner[level="success"] {
+    background-color: rgba(63, 185, 80, 0.15);
+    border-bottom: 1px solid #2ea043;
+}
+#notification_banner[level="warning"] {
+    background-color: rgba(210, 153, 34, 0.15);
+    border-bottom: 1px solid #9e6a03;
+}
+#notification_banner[level="error"] {
+    background-color: rgba(248, 81, 73, 0.15);
+    border-bottom: 1px solid #da3633;
+}
+#notification_text { color: #e6edf3; font-size: 12px; }
+#notification_close {
+    background: transparent;
+    border: none;
+    color: #8b949e;
+    font-size: 14px;
+}
+#notification_close:hover { color: #e6edf3; }
 """
