@@ -1,15 +1,9 @@
 """
 Settings panel — configures watched directories and all preferences.
 
-Milestone 1 features:
-  - Add / remove watched directories (persisted to SQLite)
-  - "Organize Existing Files" button shortcut
-  - Classification threshold sliders
-  - Worker thread count
-  - Temp extension list (read-only for M1)
-
-Full settings parity (auto-organize toggle, notification options, etc.)
-will be completed in Milestone 5.
+Milestone 5: exposes every user-facing option — watched directories,
+classification thresholds, extraction limits, performance, monitoring,
+automation, notifications, and data maintenance.
 """
 from __future__ import annotations
 from pathlib import Path
@@ -18,7 +12,7 @@ from typing import Optional
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
-    QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+    QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMessageBox, QPushButton, QScrollArea, QSizePolicy,
     QSpinBox, QVBoxLayout, QWidget,
 )
@@ -40,6 +34,9 @@ class SettingsView(QWidget):
         super().__init__(parent)
         self._db = db
         self._cfg = AppConfig.instance()
+        self._spin_widgets: dict[str, object] = {}
+        self._check_widgets: dict[str, QCheckBox] = {}
+        self._text_widgets: dict[str, QLineEdit] = {}
         self._setup_ui()
         self._load_values()
 
@@ -134,6 +131,39 @@ class SettingsView(QWidget):
         ))
         layout.addWidget(cls_card)
 
+        # ── Section: Extraction limits ────────────────────────────────────────
+        layout.addWidget(self._section("EXTRACTION LIMITS"))
+
+        ext_card = self._card()
+        ext_inner = QVBoxLayout(ext_card)
+        ext_inner.setSpacing(12)
+        ext_hint = QLabel(
+            "Bounded text extraction prevents large or malformed documents "
+            "from consuming excessive memory or CPU."
+        )
+        ext_hint.setObjectName("muted_label")
+        ext_hint.setWordWrap(True)
+        ext_inner.addWidget(ext_hint)
+        ext_inner.addLayout(self._int_spin_row(
+            "Max file size (MB)", "max_file_size_mb", 1, 2048,
+            "Files larger than this are not content-analysed.",
+        ))
+        ext_inner.addLayout(self._int_spin_row(
+            "Max pages to analyse", "max_pages_to_analyze", 1, 100,
+            "PDF pages read before analysis stops.",
+        ))
+        ext_inner.addLayout(self._int_spin_row(
+            "Max characters to extract", "max_chars_to_extract",
+            500, 100000,
+            "Upper bound on extracted text passed to TF-IDF.",
+        ))
+        ext_inner.addLayout(self._double_spin_row(
+            "Max extraction time (s)", "max_extraction_seconds",
+            1.0, 120.0, 1.0,
+            "Time budget for extracting a single document.",
+        ))
+        layout.addWidget(ext_card)
+
         # ── Section: Performance ──────────────────────────────────────────────
         layout.addWidget(self._section("PERFORMANCE"))
 
@@ -151,6 +181,19 @@ class SettingsView(QWidget):
             "How long a file must remain unchanged before it is processed.",
         ))
         layout.addWidget(perf_card)
+
+        # ── Section: Automation ───────────────────────────────────────────────
+        layout.addWidget(self._section("AUTOMATION"))
+
+        auto_card = self._card()
+        auto_inner = QVBoxLayout(auto_card)
+        auto_inner.setSpacing(10)
+        auto_inner.addLayout(self._check_row(
+            "Organize existing top-level files on startup",
+            "organize_existing_on_startup",
+            "Scans watched directories once at launch (without asking).",
+        ))
+        layout.addWidget(auto_card)
 
         # ── Section: Monitoring ───────────────────────────────────────────────
         layout.addWidget(self._section("MONITORING"))
@@ -179,7 +222,37 @@ class SettingsView(QWidget):
             "stability_poll_interval", 0.1, 10.0, 0.1,
             "How often SmartSort checks whether a download has finished writing.",
         ))
+        mon_inner.addLayout(self._text_row(
+            "Temporary extensions", "temp_extensions",
+            "Comma-separated extensions that are ignored until renamed "
+            "(e.g. .part, .crdownload).",
+        ))
+        self._check_widgets["monitoring_enabled"] = self._monitor_check
         layout.addWidget(mon_card)
+
+        # ── Section: Notifications ────────────────────────────────────────────
+        layout.addWidget(self._section("NOTIFICATIONS"))
+
+        notif_card = self._card()
+        notif_inner = QVBoxLayout(notif_card)
+        notif_inner.setSpacing(10)
+        notif_inner.addLayout(self._check_row(
+            "Enable in-app notifications", "notifications_enabled",
+            "Show a banner for monitoring results and errors.",
+        ))
+        notif_inner.addLayout(self._check_row(
+            "Notify on successful moves", "notify_on_success",
+            "Show a banner after each successful automatic move.",
+        ))
+        notif_inner.addLayout(self._check_row(
+            "Notify when a file needs review", "notify_on_review",
+            "Show a banner when a file is routed to the Review folder.",
+        ))
+        notif_inner.addLayout(self._check_row(
+            "Notify on errors", "notify_on_error",
+            "Show a banner when a monitored file could not be organised.",
+        ))
+        layout.addWidget(notif_card)
 
         # ── Section: Data ─────────────────────────────────────────────────────
         layout.addWidget(self._section("DATA"))
@@ -197,6 +270,16 @@ class SettingsView(QWidget):
         )
         reseed_btn.clicked.connect(self._reseed_categories)
         data_inner.addWidget(reseed_btn)
+
+        reset_btn = QPushButton("Reset All Settings to Defaults")
+        reset_btn.setObjectName("danger_btn")
+        reset_btn.setFixedHeight(32)
+        reset_btn.setToolTip(
+            "Restore every preference to its built-in default value. "
+            "Watched directories and category data are not affected."
+        )
+        reset_btn.clicked.connect(self._reset_settings)
+        data_inner.addWidget(reset_btn)
         layout.addWidget(data_card)
 
         layout.addStretch()
@@ -233,6 +316,7 @@ class SettingsView(QWidget):
         spin.setValue(self._cfg.get(cfg_key, 0.0))
         spin.setToolTip(tooltip)
         spin.valueChanged.connect(lambda v, k=cfg_key: self._cfg.set(k, v))
+        self._spin_widgets[cfg_key] = spin
         row.addWidget(lbl)
         row.addStretch()
         row.addWidget(spin)
@@ -252,9 +336,46 @@ class SettingsView(QWidget):
         spin.setValue(int(self._cfg.get(cfg_key, min_val)))
         spin.setToolTip(tooltip)
         spin.valueChanged.connect(lambda v, k=cfg_key: self._cfg.set(k, v))
+        self._spin_widgets[cfg_key] = spin
         row.addWidget(lbl)
         row.addStretch()
         row.addWidget(spin)
+        return row
+
+    def _check_row(
+        self, label: str, cfg_key: str, tooltip: str = "",
+    ) -> QHBoxLayout:
+        row = QHBoxLayout()
+        box = QCheckBox(label)
+        box.setChecked(bool(self._cfg.get(cfg_key, False)))
+        box.setToolTip(tooltip)
+        box.toggled.connect(lambda checked, k=cfg_key: self._cfg.set(k, bool(checked)))
+        self._check_widgets[cfg_key] = box
+        row.addWidget(box)
+        row.addStretch()
+        return row
+
+    def _text_row(
+        self, label: str, cfg_key: str, tooltip: str = "",
+    ) -> QHBoxLayout:
+        row = QHBoxLayout()
+        lbl = QLabel(label)
+        lbl.setToolTip(tooltip)
+        edit = QLineEdit()
+        value = self._cfg.get(cfg_key, [])
+        if isinstance(value, (list, tuple)):
+            value = ", ".join(str(v) for v in value)
+        edit.setText(str(value))
+        edit.setToolTip(tooltip)
+        edit.editingFinished.connect(
+            lambda k=cfg_key, e=edit: self._cfg.set(
+                k, [part.strip() for part in e.text().split(",") if part.strip()]
+            )
+        )
+        self._text_widgets[cfg_key] = edit
+        row.addWidget(lbl)
+        row.addStretch()
+        row.addWidget(edit, 2)
         return row
 
     # ── Populate from DB ──────────────────────────────────────────────────────
@@ -265,6 +386,21 @@ class SettingsView(QWidget):
             item = QListWidgetItem(wd.path)
             item.setData(Qt.UserRole, wd.path)
             self._dir_list.addItem(item)
+
+        for key, widget in self._spin_widgets.items():
+            if isinstance(widget, QDoubleSpinBox):
+                widget.setValue(float(self._cfg.get(key, widget.value())))
+            elif isinstance(widget, QSpinBox):
+                widget.setValue(int(self._cfg.get(key, widget.value())))
+
+        for key, box in self._check_widgets.items():
+            box.setChecked(bool(self._cfg.get(key, box.isChecked())))
+
+        for key, edit in self._text_widgets.items():
+            value = self._cfg.get(key, [])
+            if isinstance(value, (list, tuple)):
+                value = ", ".join(str(v) for v in value)
+            edit.setText(str(value))
 
     # ── Directory management ──────────────────────────────────────────────────
 
@@ -307,4 +443,19 @@ class SettingsView(QWidget):
         QMessageBox.information(
             self, "Categories Re-seeded",
             f"Loaded {n} categories from categories_default.json.",
+        )
+
+    def _reset_settings(self) -> None:
+        reply = QMessageBox.question(
+            self, "Reset Settings",
+            "Restore all preferences to their default values?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if reply != QMessageBox.Yes:
+            return
+        self._cfg.reset_to_defaults()
+        self._load_values()
+        QMessageBox.information(
+            self, "Settings Reset",
+            "Default settings restored. Some changes take effect on restart.",
         )
