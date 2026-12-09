@@ -17,10 +17,10 @@ from datetime import date
 from typing import Optional
 
 from PySide6.QtCore import Qt, QThread, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QMessageBox,
-    QProgressBar, QPushButton, QSizePolicy,
+    QProgressBar, QPushButton, QScrollArea, QSizePolicy,
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -79,6 +79,81 @@ class _OrganizeWorker(QThread):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Category distribution chart
+# ─────────────────────────────────────────────────────────────────────────────
+
+class _CategoryBarChart(QWidget):
+    """Lightweight painted horizontal bar chart (no charting dependency)."""
+
+    _PALETTE = [
+        "#58a6ff", "#3fb950", "#d29922", "#bc8cff",
+        "#f778ba", "#39c5cf", "#ffa657", "#8b949e",
+    ]
+    _ROW_HEIGHT = 26
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._data: list[tuple[str, int]] = []
+        self.setMinimumHeight(120)
+
+    def set_data(self, data: list[tuple[str, int]]) -> None:
+        self._data = list(data)
+        self.setMinimumHeight(
+            max(120, len(self._data) * self._ROW_HEIGHT + 12)
+        )
+        self.update()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802 (Qt naming)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        if not self._data:
+            painter.setPen(QColor("#8b949e"))
+            painter.drawText(
+                self.rect(), Qt.AlignCenter, "No successful moves yet."
+            )
+            return
+
+        width = self.width()
+        label_width = min(190, max(90, int(width * 0.34)))
+        count_width = 48
+        bar_x = label_width + 10
+        bar_width = max(20, width - bar_x - count_width - 8)
+        max_value = max(value for _, value in self._data) or 1
+        metrics = self.fontMetrics()
+
+        for index, (name, value) in enumerate(self._data):
+            y = 6 + index * self._ROW_HEIGHT
+            label = metrics.elidedText(
+                name, Qt.ElideRight, label_width
+            )
+
+            painter.setPen(QColor("#8b949e"))
+            painter.drawText(
+                0, y, label_width, self._ROW_HEIGHT,
+                Qt.AlignVCenter | Qt.AlignLeft, label,
+            )
+
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor("#21262d"))
+            painter.drawRoundedRect(
+                bar_x, y + 6, bar_width, self._ROW_HEIGHT - 12, 4, 4
+            )
+
+            filled = int(bar_width * value / max_value)
+            painter.setBrush(QColor(self._PALETTE[index % len(self._PALETTE)]))
+            painter.drawRoundedRect(
+                bar_x, y + 6, max(4, filled), self._ROW_HEIGHT - 12, 4, 4
+            )
+
+            painter.setPen(QColor("#e6edf3"))
+            painter.drawText(
+                bar_x + bar_width + 6, y, count_width, self._ROW_HEIGHT,
+                Qt.AlignVCenter | Qt.AlignRight, str(value),
+            )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Dashboard widget
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -108,7 +183,16 @@ class DashboardView(QWidget):
     # ── UI construction ───────────────────────────────────────────────────────
 
     def _setup_ui(self) -> None:
-        root = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+
+        content = QWidget()
+        root = QVBoxLayout(content)
         root.setContentsMargins(32, 28, 32, 28)
         root.setSpacing(0)
 
@@ -150,7 +234,22 @@ class DashboardView(QWidget):
         for card in (self._card_total, self._card_today, self._card_review, self._card_errors):
             cards_row.addWidget(card)
         root.addLayout(cards_row)
-        root.addSpacing(28)
+        root.addSpacing(24)
+
+        # Category distribution
+        dist_header = QLabel("CATEGORY DISTRIBUTION")
+        dist_header.setObjectName("section_header")
+        root.addWidget(dist_header)
+        root.addSpacing(8)
+
+        chart_card = QFrame()
+        chart_card.setObjectName("stat_card")
+        chart_layout = QVBoxLayout(chart_card)
+        chart_layout.setContentsMargins(16, 12, 16, 12)
+        self._chart = _CategoryBarChart()
+        chart_layout.addWidget(self._chart)
+        root.addWidget(chart_card)
+        root.addSpacing(24)
 
         # Progress area (hidden while idle)
         self._progress_frame = QFrame()
@@ -256,10 +355,15 @@ class DashboardView(QWidget):
             QTableWidget.EditTrigger.NoEditTriggers
         )
         self._activity_table.verticalHeader().setVisible(False)
+        self._activity_table.setMinimumHeight(240)
         self._activity_table.setSizePolicy(
             QSizePolicy.Expanding, QSizePolicy.Expanding
         )
         root.addWidget(self._activity_table)
+
+        root.addStretch()
+        scroll.setWidget(content)
+        outer.addWidget(scroll)
 
     @staticmethod
     def _make_stat_card(value: str, label: str) -> QFrame:
@@ -363,12 +467,14 @@ class DashboardView(QWidget):
         self._update_pending_label()
 
     def _on_monitor_event(self, event: MonitorEvent) -> None:
-        status = "Moved" if event.success and not event.skipped else (
-            "Skipped" if event.skipped else "Failed"
-        )
-        colour = "#3fb950" if event.success and not event.skipped else (
-            "#d29922" if event.skipped else "#f85149"
-        )
+        if event.success and event.should_review:
+            status, colour = "Review", "#d29922"
+        elif event.success and not event.skipped:
+            status, colour = "Moved", "#3fb950"
+        elif event.skipped:
+            status, colour = "Skipped", "#d29922"
+        else:
+            status, colour = "Failed", "#f85149"
 
         self._live_table.insertRow(0)
         values = [
@@ -452,6 +558,7 @@ class DashboardView(QWidget):
         _set(self._card_errors, str(errors))
 
         self._populate_activity_table()
+        self._chart.set_data(self._service.get_category_counts(8))
         self._update_pending_label()
 
     def _populate_activity_table(self) -> None:
@@ -486,26 +593,31 @@ class DashboardView(QWidget):
     # ── Organize workflow ─────────────────────────────────────────────────────
 
     def _on_organize_clicked(self) -> None:
+        self.start_organize(confirm=True)
+
+    def start_organize(self, confirm: bool = True) -> None:
         watch_dirs = self._service.get_watched_directories()
         if not watch_dirs:
-            QMessageBox.warning(
-                self, "No Watched Directories",
-                "No directories are being monitored.\n\n"
-                "Go to Settings → Watched Directories and add a folder.",
-            )
+            if confirm:
+                QMessageBox.warning(
+                    self, "No Watched Directories",
+                    "No directories are being monitored.\n\n"
+                    "Go to Settings → Watched Directories and add a folder.",
+                )
             return
 
-        dir_list = "\n".join(f"  • {d}" for d in watch_dirs)
-        reply = QMessageBox.question(
-            self, "Organize Existing Files",
-            f"SmartSort will organize files in:\n\n{dir_list}\n\n"
-            "Files already in subfolders will not be touched.\n"
-            "Continue?",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        )
-        if reply != QMessageBox.Yes:
-            return
+        if confirm:
+            dir_list = "\n".join(f"  • {d}" for d in watch_dirs)
+            reply = QMessageBox.question(
+                self, "Organize Existing Files",
+                f"SmartSort will organize files in:\n\n{dir_list}\n\n"
+                "Files already in subfolders will not be touched.\n"
+                "Continue?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if reply != QMessageBox.Yes:
+                return
 
         self._start_worker()
 
