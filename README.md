@@ -6,7 +6,7 @@ A lightweight, cross-platform desktop utility that automatically monitors, analy
 
 ---
 
-## Features (Milestones 1–3)
+## Features (Milestones 1–5)
 
 - **Extension-based classification** — 100+ file extensions mapped to a hierarchical category tree
 - **Filename keyword analysis** — descriptive names matched against category keywords
@@ -19,6 +19,11 @@ A lightweight, cross-platform desktop utility that automatically monitors, analy
 - **Safe file moves** — atomic rename on same filesystem; copy-verify-delete across filesystems
 - **Conflict resolution** — automatic `file (1).pdf` renaming, never silent overwrites
 - **Activity history** — every operation recorded in SQLite with undo support
+- **Filterable history** — search by filename, filter by status or category, and inspect original/destination paths
+- **Dashboard insights** — status counters, recent activity, and a category distribution chart
+- **Category management** — editable tree with create/edit/delete, enable/disable, and re-seed defaults
+- **Full settings parity** — watched directories, thresholds, extraction limits, workers, monitoring, automation, and notifications
+- **In-app notifications** — dismissible banners for review requests, successful moves, and errors
 - **Watched directory management** — add/remove directories from the Settings panel
 - **Automatic background monitoring** — Watchdog observers detect new files as they appear
 - **Download-completion detection** — size-polling stability checker + platform file-lock probe
@@ -115,7 +120,7 @@ Auto-move · Suggest (Review Queue) · Manual review
 - [x] **M2** Filesystem monitoring — Watchdog, download-completion detection, live dashboard
 - [x] **M3** Intelligent classification — filename/metadata/content analysis, TF-IDF, Review Queue
 - [x] **M4** Custom rules — priority engine, built-in starters, Rules CRUD UI, learning prompt
-- [ ] **M5** Full UI polish and notifications
+- [x] **M5** Full UI polish and notifications
 - [ ] **M6** Undo, conflict handling, error recovery
 - [ ] **M7** Cross-platform validation and packaging
 
